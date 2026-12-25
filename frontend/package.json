@@ -50,6 +50,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build:web": "expo export --platform web",
+    "prepare:hf-static": "node ./scripts/prepare-hf-static.js",
     "lint": "expo lint",
     "validate:i18n": "node ./scripts/validate-i18n.js"
   },

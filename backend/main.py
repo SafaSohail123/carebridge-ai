@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
+import math
 import os
+import threading
+import time
+from collections import deque
 from pathlib import Path
 from typing import Optional
 
@@ -59,6 +64,8 @@ DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:8082",
     "http://127.0.0.1:19006",
     "http://127.0.0.1:3000",
+    "https://safa05-carebridge-ai.static.hf.space",
+    "https://huggingface.co",
 ]
 
 
@@ -67,6 +74,88 @@ def _get_cors_origins() -> list[str]:
     if env_origins:
         return [item.strip() for item in env_origins.split(",") if item.strip()]
     return DEFAULT_CORS_ORIGINS
+
+
+RATE_LIMIT_WINDOW_SEC = 60.0
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[tuple[str, str], deque[float]] = {}
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+def _reset_rate_limit_buckets() -> None:
+    """Clear in-memory sliding-window rate-limit state (used by unit tests)."""
+    with _RATE_LOCK:
+        _RATE_BUCKETS.clear()
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        first_ip = forwarded.split(",", 1)[0].strip()
+        if first_ip:
+            return first_ip
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _rate_limit_policy(path: str, method: str) -> tuple[str, int]:
+    if method == "POST" and path == "/pharmacist":
+        return "pharmacist", _env_int("PHARMACIST_RATE_LIMIT_PER_MIN", 20)
+    if method == "POST" and path == "/prescription/review":
+        return "prescription", _env_int("PRESCRIPTION_RATE_LIMIT_PER_MIN", 10)
+    return "general", _env_int("RATE_LIMIT_PER_MIN", 120)
+
+
+def _check_rate_limit(client_ip: str, bucket_name: str, limit: int) -> tuple[bool, int]:
+    now = time.monotonic()
+    cutoff = now - RATE_LIMIT_WINDOW_SEC
+    key = (client_ip, bucket_name)
+    with _RATE_LOCK:
+        if len(_RATE_BUCKETS) > 10000:
+            stale_keys = [k for k, dq in _RATE_BUCKETS.items() if not dq or dq[-1] <= cutoff]
+            for stale_key in stale_keys:
+                _RATE_BUCKETS.pop(stale_key, None)
+
+        bucket = _RATE_BUCKETS.setdefault(key, deque())
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+        if len(bucket) >= limit:
+            retry_after = max(1, math.ceil(RATE_LIMIT_WINDOW_SEC - (now - bucket[0])))
+            return False, retry_after
+
+        bucket.append(now)
+        return True, 0
+
+
+def _apply_security_headers(response: JSONResponse | object) -> None:
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        for key, value in SECURITY_HEADERS.items():
+            headers[key] = value
 
 
 app = FastAPI(
@@ -78,12 +167,56 @@ app = FastAPI(
     ),
 )
 
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    method = request.method.upper()
+
+    exempt = method == "OPTIONS" or (method == "GET" and path in {"/", "/health"})
+    if not exempt:
+        configured_api_key = os.getenv("CAREBRIDGE_API_KEY", "").strip()
+        protect_all = _env_bool("API_KEY_PROTECT_ALL", False)
+        requires_key = bool(configured_api_key) and (
+            protect_all
+            or (method == "POST" and path in {"/pharmacist", "/prescription/review"})
+        )
+        if requires_key:
+            provided_key = request.headers.get("x-api-key", "").strip()
+            if not provided_key or not hmac.compare_digest(provided_key, configured_api_key):
+                resp = JSONResponse(
+                    status_code=401,
+                    content={"detail": "Invalid or missing API key."},
+                )
+                _apply_security_headers(resp)
+                return resp
+
+        if _env_bool("RATE_LIMIT_ENABLED", True):
+            bucket_name, limit = _rate_limit_policy(path, method)
+            allowed, retry_after = _check_rate_limit(
+                _get_client_ip(request), bucket_name, limit
+            )
+            if not allowed:
+                resp = JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded. Please wait before trying again."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+                _apply_security_headers(resp)
+                return resp
+
+    response = await call_next(request)
+    _apply_security_headers(response)
+    return response
+
+
+# Added after the custom HTTP middleware so CORS wraps 401/429 responses as well.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_get_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "Authorization"],
+    allow_headers=["Content-Type", "Accept", "Authorization", "X-API-Key"],
 )
 
 
@@ -93,6 +226,15 @@ async def global_exception_handler(_request: Request, _exc: Exception) -> JSONRe
         status_code=500,
         content={"detail": "An internal server error occurred. Please try again."},
     )
+
+
+@app.get("/")
+def root_status() -> dict[str, str]:
+    return {
+        "service": "CareBridge AI Pharmacist API",
+        "status": "ok",
+        "health": "/health",
+    }
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -382,4 +524,5 @@ def get_doctor_detail(doctor_id: str) -> DoctorDetailResponse:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=False)
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)

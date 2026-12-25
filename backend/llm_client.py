@@ -16,9 +16,28 @@ from typing import Any, Optional
 
 import httpx
 
-ATOMIC_CHAT_URL = os.getenv("ATOMIC_CHAT_URL", "http://localhost:1337/v1").rstrip("/")
-QWEN_MODEL_ID = os.getenv("QWEN_MODEL_ID", "Qwen/qwen2_5-1_5b-instruct-q4_k_m")
+ATOMIC_CHAT_URL = os.getenv(
+    "LLM_BASE_URL",
+    os.getenv("ATOMIC_CHAT_URL", "http://localhost:1337/v1"),
+).rstrip("/")
+QWEN_MODEL_ID = os.getenv(
+    "LLM_MODEL_ID",
+    os.getenv("QWEN_MODEL_ID", "Qwen/qwen2_5-1_5b-instruct-q4_k_m"),
+)
 HEALTH_CACHE_TTL_SEC = 10.0
+
+
+def _resolve_api_key() -> Optional[str]:
+    key = (os.getenv("LLM_API_KEY") or os.getenv("HF_TOKEN") or "").strip()
+    return key or None
+
+
+def _auth_headers(api_key: Optional[str] = None) -> dict[str, str]:
+    token = (api_key if api_key is not None else _resolve_api_key()) or ""
+    token = token.strip()
+    if token:
+        return {"Authorization": f"Bearer {token}"}
+    return {}
 
 _CLIENT_LOCK = threading.Lock()
 _SHARED_CLIENT: Optional[httpx.Client] = None
@@ -41,16 +60,35 @@ class LLMUnavailableError(RuntimeError):
     """Raised when the local LLM endpoint cannot be reached or returns invalid data."""
 
 
+def _is_remote_https_url(url: str) -> bool:
+    lower = url.lower()
+    if not lower.startswith("https://"):
+        return False
+    return not any(host in lower for host in ("//localhost", "//127.0.0.1", "//[::1]"))
+
+
 def check_model_health(
     base_url: Optional[str] = None,
     model_id: Optional[str] = None,
     timeout: float = 5.0,
     force_refresh: bool = False,
+    api_key: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Check Atomic Chat connectivity and whether the configured Qwen model is loaded."""
-    target_url = (base_url or os.getenv("ATOMIC_CHAT_URL", ATOMIC_CHAT_URL)).rstrip("/")
-    target_model = model_id or os.getenv("QWEN_MODEL_ID", QWEN_MODEL_ID)
-    cache_key = f"{target_url}|{target_model}"
+    """Check Atomic Chat or OpenAI-compatible router connectivity and model availability."""
+    target_url = (
+        base_url
+        or os.getenv("LLM_BASE_URL")
+        or os.getenv("ATOMIC_CHAT_URL")
+        or ATOMIC_CHAT_URL
+    ).rstrip("/")
+    target_model = (
+        model_id
+        or os.getenv("LLM_MODEL_ID")
+        or os.getenv("QWEN_MODEL_ID")
+        or QWEN_MODEL_ID
+    )
+    headers = _auth_headers(api_key)
+    cache_key = f"{target_url}|{target_model}|{bool(headers)}"
 
     if not force_refresh:
         with _HEALTH_LOCK:
@@ -62,6 +100,7 @@ def check_model_health(
     try:
         resp = client.get(
             f"{target_url}/models",
+            headers=headers,
             timeout=httpx.Timeout(timeout, connect=min(timeout, 3.0)),
         )
         resp.raise_for_status()
@@ -88,7 +127,33 @@ def check_model_health(
         with _HEALTH_LOCK:
             _HEALTH_CACHE[cache_key] = (time.monotonic(), dict(result))
         return result
-    except (httpx.HTTPStatusError, ValueError) as exc:
+    except httpx.HTTPStatusError as exc:
+        if (
+            exc.response.status_code == 404
+            and _is_remote_https_url(target_url)
+            and bool(headers)
+        ):
+            # Some remote OpenAI-compatible endpoints (e.g., Cloudflare Workers AI
+            # `/ai/v1`) expose `/chat/completions` without implementing `/models`.
+            result = {
+                "status": "configured",
+                "base_url": target_url,
+                "configured_model": target_model,
+                "available_models": [target_model],
+                "error": None,
+            }
+        else:
+            result = {
+                "status": "unreachable",
+                "base_url": target_url,
+                "configured_model": target_model,
+                "available_models": [],
+                "error": f"Unexpected response from model server: {exc}",
+            }
+        with _HEALTH_LOCK:
+            _HEALTH_CACHE[cache_key] = (time.monotonic(), dict(result))
+        return result
+    except ValueError as exc:
         result = {
             "status": "unreachable",
             "base_url": target_url,
@@ -107,7 +172,11 @@ def check_model_health(
         if isinstance(item, dict) and item.get("id")
     ]
 
-    exact_match = any(m.lower() == target_model.lower() for m in available_models)
+    base_target = target_model.split(":", 1)[0].lower()
+    exact_match = any(
+        m.lower() == target_model.lower() or m.lower() == base_target
+        for m in available_models
+    )
     if exact_match:
         result = {
             "status": "connected",
@@ -142,14 +211,26 @@ def chat_completion(
     retries: int = 1,
     base_url: Optional[str] = None,
     model_id: Optional[str] = None,
+    api_key: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Send a chat completion request to Atomic Chat OpenAI-compatible API.
+    """Send a chat completion request to Atomic Chat or OpenAI-compatible router API.
 
-    Optimized for 8 GB RAM CPU inference: persistent connection pool, compact
-    max_tokens, low temperature for deterministic JSON, and bounded retries.
+    Optimized for 8 GB RAM CPU inference locally and serverless OpenAI-compatible
+    providers (e.g., https://router.huggingface.co/v1) in cloud deployment.
     """
-    target_url = (base_url or os.getenv("ATOMIC_CHAT_URL", ATOMIC_CHAT_URL)).rstrip("/")
-    target_model = model_id or os.getenv("QWEN_MODEL_ID", QWEN_MODEL_ID)
+    target_url = (
+        base_url
+        or os.getenv("LLM_BASE_URL")
+        or os.getenv("ATOMIC_CHAT_URL")
+        or ATOMIC_CHAT_URL
+    ).rstrip("/")
+    target_model = (
+        model_id
+        or os.getenv("LLM_MODEL_ID")
+        or os.getenv("QWEN_MODEL_ID")
+        or QWEN_MODEL_ID
+    )
+    headers = _auth_headers(api_key)
 
     request_body = {
         "model": target_model,
@@ -166,6 +247,7 @@ def chat_completion(
         try:
             resp = client.post(
                 f"{target_url}/chat/completions",
+                headers=headers,
                 json=request_body,
                 timeout=httpx.Timeout(timeout, connect=5.0),
             )

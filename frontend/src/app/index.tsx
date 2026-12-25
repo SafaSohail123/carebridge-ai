@@ -87,32 +87,36 @@ const AVAILABLE_SERVICES: {
   },
 ];
 
-const PLANNED_SERVICES: {
+const MANAGE_CARE_SERVICES: {
   id: string;
   icon: IconName;
   titleKey: string;
   descKey: string;
+  ctaKey: string;
   path: string;
 }[] = [
   {
     id: "family",
     icon: "people-outline",
-    titleKey: "home.planned.familyTitle",
-    descKey: "home.planned.familyDesc",
+    titleKey: "home.manage.familyTitle",
+    descKey: "home.manage.familyDesc",
+    ctaKey: "home.manage.familyCta",
     path: "/family",
   },
   {
     id: "reminders",
     icon: "alarm-outline",
-    titleKey: "home.planned.remindersTitle",
-    descKey: "home.planned.remindersDesc",
+    titleKey: "home.manage.remindersTitle",
+    descKey: "home.manage.remindersDesc",
+    ctaKey: "home.manage.remindersCta",
     path: "/reminders",
   },
   {
     id: "expenses",
     icon: "wallet-outline",
-    titleKey: "home.planned.expensesTitle",
-    descKey: "home.planned.expensesDesc",
+    titleKey: "home.manage.expensesTitle",
+    descKey: "home.manage.expensesDesc",
+    ctaKey: "home.manage.expensesCta",
     path: "/budget",
   },
 ];
@@ -604,51 +608,49 @@ export default function WelcomeScreen() {
           </View>
         </View>
 
-        {/* 3. Planned Healthcare Modules Band */}
+        {/* 3. Manage Your Healthcare Band */}
         <View style={styles.bgBand}>
           <View style={[styles.container, { paddingHorizontal: gutter }]}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionEyebrow}>{t("home.plannedEyebrow")}</Text>
-              <Text style={styles.sectionTitle}>{t("home.plannedTitle")}</Text>
+              <Text style={styles.sectionTitle}>{t("home.manageTitle")}</Text>
               <Text style={styles.sectionSubtitle}>
-                {t("home.plannedSubtitle")}
+                {t("home.manageSubtitle")}
               </Text>
             </View>
 
             <View style={styles.cardGrid}>
-              {PLANNED_SERVICES.map((service) => (
+              {MANAGE_CARE_SERVICES.map((service) => (
                 <PressableScale
                   key={service.id}
                   accessibilityRole="link"
-                  accessibilityLabel={`${t(service.titleKey)}, ${t("home.plannedBadge")}`}
+                  accessibilityLabel={`${t(service.titleKey)} — ${t(service.ctaKey)}`}
                   onPress={() => go(service.path)}
                   containerStyle={{ width: gridCardWidth }}
-                  style={[styles.plannedCard, { width: "100%", flex: 1 }]}
+                  style={[styles.serviceCard, { width: "100%", flex: 1 }]}
                 >
                   <View style={styles.cardTopRow}>
-                    <View style={styles.plannedIconBox}>
+                    <View style={styles.serviceIconBox}>
                       <Ionicons
                         name={service.icon}
                         size={22}
-                        color={COLORS.textSecondary}
+                        color={COLORS.primary}
                       />
                     </View>
-                    <Badge label={t("home.plannedBadge")} tone="neutral" />
                   </View>
 
-                  <Text style={styles.plannedTitle}>{t(service.titleKey)}</Text>
+                  <Text style={styles.serviceTitle}>{t(service.titleKey)}</Text>
                   <Text style={styles.serviceDescription}>
                     {t(service.descKey)}
                   </Text>
 
                   <View style={styles.cardFooterLink}>
-                    <Text style={styles.plannedFooterText}>
-                      {t("home.viewStatus")}
+                    <Text style={styles.cardFooterLinkText}>
+                      {t(service.ctaKey)}
                     </Text>
                     <Ionicons
-                      name={chevronIcon}
+                      name={forwardIcon}
                       size={16}
-                      color={COLORS.textSecondary}
+                      color={COLORS.primary}
                     />
                   </View>
                 </PressableScale>

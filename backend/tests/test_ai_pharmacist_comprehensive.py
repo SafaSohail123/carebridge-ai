@@ -485,3 +485,15 @@ def test_phase2_dosage_forms_syrup_and_eye_drops() -> None:
         assert r.status_code == 200
         assert r.json()["total"] > 0
 
+
+def test_deploy_root_route_and_llm_auth_headers() -> None:
+    from llm_client import _auth_headers
+
+    root = client.get("/")
+    assert root.status_code == 200
+    assert root.json()["status"] == "ok"
+
+    assert _auth_headers("") == {}
+    assert _auth_headers("hf_testtoken123") == {"Authorization": "Bearer hf_testtoken123"}
+
+
