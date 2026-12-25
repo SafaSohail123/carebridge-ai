@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { AxiosError } from "axios";
 import { Platform } from "react-native";
 
 export const API_URL =
@@ -10,6 +10,33 @@ export const API_URL =
 export const api = axios.create({
   baseURL: API_URL,
   timeout: 120000,
+});
+
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Returns true when running as a hosted web build without an explicit
+ * EXPO_PUBLIC_API_URL configured, preventing mixed-content calls to
+ * http://localhost:8000 while keeping local Atomic Chat + FastAPI unchanged.
+ */
+export function isHostedWithoutBackend(): boolean {
+  if (Platform.OS !== "web" || typeof window === "undefined") return false;
+  if ((process.env.EXPO_PUBLIC_API_URL || "").trim()) return false;
+  const host = (window.location.hostname || "").toLowerCase();
+  return Boolean(host) && !LOCAL_HOSTNAMES.has(host);
+}
+
+api.interceptors.request.use((config) => {
+  if (isHostedWithoutBackend()) {
+    return Promise.reject(
+      new AxiosError(
+        "Backend service is not configured for this hosted static preview.",
+        "ERR_BACKEND_UNCONFIGURED",
+        config
+      )
+    );
+  }
+  return config;
 });
 
 export type ModelHealth = {
