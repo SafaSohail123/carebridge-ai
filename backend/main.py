@@ -1,0 +1,385 @@
+"""FastAPI server for the CareBridge AI Pharmacist & Medicine Directory."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from directory_service import (
+    get_directory_stats,
+    get_doctor_by_id,
+    get_hospital_by_id,
+    list_doctors,
+    list_hospitals,
+)
+from llm_client import check_model_health
+from rag_service import (
+    ALLOWED_EXTENSIONS,
+    ALLOWED_MIME_TYPES,
+    MAX_UPLOAD_BYTES,
+    MEDICAL_DISCLAIMER,
+    compare_medicine_alternatives,
+    run_pharmacist_rag,
+    run_prescription_review,
+)
+from retrieval import (
+    get_catalog_stats,
+    get_filter_options,
+    get_medicine_by_id,
+    list_medicines,
+)
+from schemas import (
+    DirectoryStatsResponse,
+    DoctorDetailResponse,
+    DoctorListResponse,
+    HealthResponse,
+    HospitalDetailResponse,
+    HospitalListResponse,
+    MedicineAlternativesResponse,
+    MedicineDetailResponse,
+    MedicineListResponse,
+    MedicineSuggestResponse,
+    PharmacistRequest,
+    PharmacistResponse,
+    PrescriptionReviewResponse,
+)
+from spelling import suggest_medicines
+
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:8081",
+    "http://localhost:8082",
+    "http://localhost:19006",
+    "http://localhost:3000",
+    "http://127.0.0.1:8081",
+    "http://127.0.0.1:8082",
+    "http://127.0.0.1:19006",
+    "http://127.0.0.1:3000",
+]
+
+
+def _get_cors_origins() -> list[str]:
+    env_origins = os.getenv("CORS_ORIGINS", "").strip()
+    if env_origins:
+        return [item.strip() for item in env_origins.split(",") if item.strip()]
+    return DEFAULT_CORS_ORIGINS
+
+
+app = FastAPI(
+    title="CareBridge AI Pharmacist API",
+    version="1.0.0",
+    description=(
+        "Local educational medicine directory and grounded RAG API backed by "
+        "SQLite FTS5/BM25 and Qwen2.5-1.5B-Instruct via Atomic Chat."
+    ),
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_get_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "Authorization"],
+)
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. Please try again."},
+    )
+
+
+@app.get("/health", response_model=HealthResponse)
+def health_check() -> HealthResponse:
+    catalog = get_catalog_stats()
+    model = check_model_health()
+    overall = "ok" if catalog.get("database_exists") else "degraded"
+    return HealthResponse(status=overall, catalog=catalog, model=model)
+
+
+@app.get("/medicines", response_model=MedicineListResponse)
+def get_medicines(
+    q: str = Query("", max_length=200),
+    category: Optional[str] = Query(None, max_length=120),
+    prescription_status: Optional[str] = Query(None, max_length=80),
+    source_file: Optional[str] = Query(None, max_length=160),
+    authority_type: Optional[str] = Query(None, max_length=80),
+    dosage_form: Optional[str] = Query(None, max_length=60),
+    sort_by: Optional[str] = Query(None, max_length=30),
+    limit: int = Query(40, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> MedicineListResponse:
+    try:
+        result = list_medicines(
+            q=q,
+            category=category,
+            prescription_status=prescription_status,
+            source_file=source_file,
+            authority_type=authority_type,
+            dosage_form=dosage_form,
+            sort_by=sort_by,
+            limit=limit,
+            offset=offset,
+        )
+        filters = get_filter_options()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return MedicineListResponse(
+        items=result["items"],
+        total=result["total"],
+        limit=result["limit"],
+        offset=result["offset"],
+        filters=filters,
+    )
+
+
+@app.get("/medicines/suggest", response_model=MedicineSuggestResponse)
+def suggest_medicine_names(
+    q: str = Query(..., min_length=1, max_length=200),
+    limit: int = Query(5, ge=1, le=10),
+    dosage_form: Optional[str] = Query(None, max_length=60),
+) -> MedicineSuggestResponse:
+    try:
+        payload = suggest_medicines(
+            q,
+            limit=limit,
+            dosage_form=dosage_form,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return MedicineSuggestResponse(**payload)
+
+
+@app.get("/medicines/{medicine_id}", response_model=MedicineDetailResponse)
+def get_medicine_detail(medicine_id: int) -> MedicineDetailResponse:
+    try:
+        record = get_medicine_by_id(medicine_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if record is None:
+        raise HTTPException(status_code=404, detail="Medicine record not found")
+
+    return MedicineDetailResponse(medicine=record)
+
+
+@app.get("/medicines/{medicine_id}/alternatives", response_model=MedicineAlternativesResponse)
+def get_medicine_alternatives(medicine_id: int) -> MedicineAlternativesResponse:
+    try:
+        record = get_medicine_by_id(medicine_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail="Medicine record not found")
+    alts = compare_medicine_alternatives(record)
+    return MedicineAlternativesResponse(
+        medicine_id=int(record["id"]),
+        medicine_name=record["name"],
+        ingredients=record.get("ingredients") or [],
+        strength=record.get("strength"),
+        dosage_form=record.get("normalized_dosage_form") or record.get("formulation"),
+        alternatives=alts,
+        disclaimer=MEDICAL_DISCLAIMER,
+    )
+
+
+@app.post("/pharmacist", response_model=PharmacistResponse)
+def pharmacist_consult(payload: PharmacistRequest) -> PharmacistResponse:
+    try:
+        result = run_pharmacist_rag(
+            age=payload.age,
+            weight=payload.weight,
+            symptoms=payload.symptoms,
+            allergies=payload.allergies,
+            conditions=payload.conditions,
+            medications=payload.medications,
+            confirmed_medicine=payload.confirmed_medicine,
+            confirmed_record_id=payload.confirmed_record_id,
+            intent=payload.intent,
+            response_language=payload.response_language,
+            city=payload.city,
+            patient_for=payload.patient_for,
+            symptom_categories=payload.symptom_categories,
+            duration=payload.duration,
+            severity=payload.severity,
+            discomfort_location=payload.discomfort_location,
+            pregnancy_breastfeeding=payload.pregnancy_breastfeeding,
+            additional_details=payload.additional_details,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return PharmacistResponse(**result)
+
+
+@app.post("/prescription/review", response_model=PrescriptionReviewResponse)
+async def prescription_review(
+    file: UploadFile = File(...),
+    notes: str = Form(""),
+    extracted_text: str = Form(""),
+    age: Optional[float] = Form(None),
+    allergies: str = Form(""),
+    conditions: str = Form(""),
+    medications: str = Form(""),
+    response_language: str = Form("en"),
+) -> PrescriptionReviewResponse:
+    filename = file.filename or "upload"
+    ext = Path(filename).suffix.lower()
+    content_type = (file.content_type or "application/octet-stream").lower()
+
+    if content_type not in ALLOWED_MIME_TYPES and ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unsupported file type. Allowed formats: JPG, PNG, WebP, PDF, or TXT."
+            ),
+        )
+
+    if age is not None and (age < 0 or age > 120):
+        raise HTTPException(status_code=422, detail="Age must be between 0 and 120.")
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded file exceeds maximum size of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+        )
+
+    patient_context = {
+        "age_years": age,
+        "allergies": allergies.strip() or "Not specified",
+        "conditions": conditions.strip() or "Not specified",
+        "current_medications": medications.strip() or "Not specified",
+    }
+
+    try:
+        result = run_prescription_review(
+            filename=filename,
+            content_type=content_type,
+            file_bytes=file_bytes,
+            notes=notes,
+            extracted_text=extracted_text,
+            patient_context=patient_context,
+            response_language="ur" if response_language == "ur" else "en",
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return PrescriptionReviewResponse(
+        **result,
+        filename=filename,
+        content_type=content_type,
+        file_size_bytes=len(file_bytes),
+        metadata={"age": age, "notes_provided": bool(notes.strip())},
+    )
+
+
+@app.get("/directory/stats", response_model=DirectoryStatsResponse)
+def directory_stats() -> DirectoryStatsResponse:
+    return DirectoryStatsResponse(**get_directory_stats())
+
+
+@app.get("/hospitals", response_model=HospitalListResponse)
+def get_hospitals(
+    q: str = Query("", max_length=200),
+    province: Optional[str] = Query(None, max_length=80),
+    city: Optional[str] = Query(None, max_length=80),
+    area: Optional[str] = Query(None, max_length=120),
+    hospital_type: Optional[str] = Query(None, max_length=40),
+    specialty: Optional[str] = Query(None, max_length=120),
+    service: Optional[str] = Query(None, max_length=120),
+    sort_by: str = Query("default", pattern="^(default|name_asc|name_desc|doctors_desc)$"),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> HospitalListResponse:
+    try:
+        payload = list_hospitals(
+            q=q,
+            province=province,
+            city=city,
+            area=area,
+            hospital_type=hospital_type,
+            specialty=specialty,
+            service=service,
+            sort_by=sort_by,
+            limit=limit,
+            offset=offset,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return HospitalListResponse(**payload)
+
+
+@app.get("/hospitals/{hospital_id}", response_model=HospitalDetailResponse)
+def get_hospital_detail(hospital_id: str) -> HospitalDetailResponse:
+    try:
+        record = get_hospital_by_id(hospital_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail="Hospital record not found")
+    return HospitalDetailResponse(hospital=record)
+
+
+@app.get("/doctors", response_model=DoctorListResponse)
+def get_doctors(
+    q: str = Query("", max_length=200),
+    province: Optional[str] = Query(None, max_length=80),
+    city: Optional[str] = Query(None, max_length=80),
+    area: Optional[str] = Query(None, max_length=160),
+    hospital_id: Optional[str] = Query(None, max_length=80),
+    branch: Optional[str] = Query(None, max_length=160),
+    specialty: Optional[str] = Query(None, max_length=120),
+    consultation_type: Optional[str] = Query(None, max_length=40),
+    consultation_day: Optional[str] = Query(None, max_length=20),
+    has_schedule: Optional[bool] = Query(None),
+    sort_by: str = Query("default", pattern="^(default|name_asc|name_desc)$"),
+    limit: int = Query(24, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> DoctorListResponse:
+    try:
+        payload = list_doctors(
+            q=q,
+            province=province,
+            city=city,
+            area=area,
+            hospital_id=hospital_id,
+            branch=branch,
+            specialty=specialty,
+            consultation_type=consultation_type,
+            consultation_day=consultation_day,
+            has_schedule=has_schedule,
+            sort_by=sort_by,
+            limit=limit,
+            offset=offset,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return DoctorListResponse(**payload)
+
+
+@app.get("/doctors/{doctor_id}", response_model=DoctorDetailResponse)
+def get_doctor_detail(doctor_id: str) -> DoctorDetailResponse:
+    try:
+        record = get_doctor_by_id(doctor_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail="Doctor record not found")
+    return DoctorDetailResponse(doctor=record)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=False)

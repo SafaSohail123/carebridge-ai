@@ -1,0 +1,416 @@
+{
+  "nmc-karachi": {
+    "status": "imported",
+    "batch": 1,
+    "stats": {
+      "inserted": 131,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 131,
+      "hospital_with_schedules": 131
+    },
+    "source": "http://portal.nmc.net.pk/labportal/DoctorTiming/Index"
+  },
+  "mmi-karachi": {
+    "status": "imported",
+    "batch": 1,
+    "stats": {
+      "inserted": 110,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 110,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://mmi.edu.pk/find-a-doctor/"
+  },
+  "ziauddin-clifton-karachi": {
+    "status": "imported",
+    "batch": 1,
+    "stats": {
+      "inserted": 418,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 418,
+      "hospital_with_schedules": 418
+    },
+    "source": "https://www.ziauddinhospital.com/for-patients/new-find-a-doctor/"
+  },
+  "south-city-karachi": {
+    "status": "imported",
+    "batch": 1,
+    "stats": {
+      "inserted": 40,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 40,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://southcityhospital.org/page-sitemap.xml"
+  },
+  "nicvd-karachi": {
+    "status": "imported",
+    "batch": 1,
+    "stats": {
+      "inserted": 158,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 158,
+      "hospital_with_schedules": 65
+    },
+    "source": "https://nicvd.org/Faculty + https://nicvd.org/opd-schedule"
+  },
+  "dow-ojha-karachi": {
+    "status": "imported",
+    "batch": 1,
+    "stats": {
+      "inserted": 207,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 207,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.duhs.edu.pk/wp-json/wp/v2/faculty (acf.office clinical filter)"
+  },
+  "maroof-islamabad": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 96,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 96,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://maroof.com.pk/our-doctors"
+  },
+  "hameed-latif-lahore": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 172,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 172,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.hameedlatifhospital.com/hlh-doctors/"
+  },
+  "ittefaq-lahore": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 55,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 55,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.ittefaqhospital.com/consultant.php"
+  },
+  "aziz-fatimah-faisalabad": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 47,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 47,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://afh.com.pk/"
+  },
+  "ali-medical-islamabad": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 100,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 100,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://alimedical.org/our-doctors/"
+  },
+  "qih-islamabad": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 102,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 102,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.qih.com.pk/consultant"
+  },
+  "smbzan-icq-quetta": {
+    "status": "imported",
+    "batch": 2,
+    "stats": {
+      "inserted": 31,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 31,
+      "hospital_with_schedules": 13
+    },
+    "source": "https://smbzanicq.gob.pk/about/doctors/"
+  },
+  "pims-islamabad": {
+    "status": "imported",
+    "batch": "4B",
+    "stats": {
+      "inserted": 52,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 52,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.pims.gov.pk/islamabad-hospital-departments.php"
+  },
+  "kulsum-islamabad": {
+    "status": "imported",
+    "batch": "4A",
+    "stats": {
+      "inserted": 88,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 88,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://kih.com.pk/find-a-doctor/"
+  },
+  "doctors-hospital-lahore": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 124,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 124,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://doctorshospital.com.pk/our-doctor/"
+  },
+  "nhmc-lahore": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 127,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 127,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://nationalhospital.org/Doctors"
+  },
+  "hmc-peshawar": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 27,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 27,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.hmckp.gov.pk/"
+  },
+  "kth-peshawar": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 14,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 14,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://kth.edu.pk/opd-list/"
+  },
+  "nich-karachi": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 37,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 37,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://nich.edu.pk/faculty/"
+  },
+  "siut-karachi": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 25,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 25,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://siut.org/our-team/head-of-departments"
+  },
+  "mth-faisalabad": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 23,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 23,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://mth.org.pk/our-team"
+  },
+  "ssgth-gilgit": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 16,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 16,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://ssgth.gov.pk/our-team/"
+  },
+  "bmch-quetta": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 131,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 131,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://bmc.edu.pk/?post_type=faculty"
+  },
+  "jinnah-lahore": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 34,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 34,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://aimc.edu.pk/faculty/"
+  },
+  "memon-charitable-hyderabad": {
+    "status": "imported",
+    "batch": 3,
+    "stats": {
+      "inserted": 54,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 54,
+      "hospital_with_schedules": 54
+    },
+    "source": "http://www.memoncharitablehospitalhyd.com/"
+  },
+  "jpmc-karachi": {
+    "status": "unavailable",
+    "batch": "4B",
+    "source": "https://www.jpmc.edu.pk/",
+    "reason": "Official website redirects automated HTTP requests to a JS anti-bot browser-check challenge (access restriction strictly respected)."
+  },
+  "indus-karachi": {
+    "status": "unavailable",
+    "batch": "4B",
+    "reason": "Official Korangi doctor category URL (https://indushospital.org.pk/doctor-category/korangi-campus/) returned HTTP 502 (origin server unavailable).",
+    "source": "https://indushospital.org.pk/doctor-category/korangi-campus/"
+  },
+  "dhq-mirpur": {
+    "status": "unavailable",
+    "batch": "4B",
+    "source": "https://dhqmirpur.gok.pk/our-doctors/",
+    "reason": "Verified /our-doctors/ contains only 6 WordPress theme placeholder names (Dr. Aimee Devlin, Dr. Jorge Carnival, Dr. Sno White, Dr. Oviya Ben, Dr. Grom Frog, Dr. Jerry Deo); /our-departments/ lists 0 doctors. Intentionally excluded to avoid fake data."
+  },
+  "chk-karachi": {
+    "status": "imported",
+    "batch": "4B",
+    "stats": {
+      "inserted": 45,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 45,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://www.duhs.edu.pk/wp-json/wp/v2/faculty (explicit Civil Hospital Karachi affiliation)"
+  },
+  "holy-family-rawalpindi": {
+    "status": "imported",
+    "batch": "4A",
+    "stats": {
+      "inserted": 230,
+      "updated": 5,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 235,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://rmur.edu.pk/*-hfh/"
+  },
+  "isra-hyderabad": {
+    "status": "unavailable",
+    "batch": "4B",
+    "source": "https://isra.edu.pk/campuses/hyderabad",
+    "reason": "Official campus page provides an institutional overview only; no public hospital consultant directory or active hospital subdomain exists."
+  },
+  "luh-hyderabad": {
+    "status": "unavailable",
+    "batch": "4B",
+    "source": "https://www.luh.gos.pk/",
+    "reason": "Official website mentions provincial leadership only; /opd contains no individual doctor listings, departments.html returns HTTP 404, and LUMHS does not publish a hospital consultant directory."
+  },
+  "mayo-lahore": {
+    "status": "imported",
+    "batch": "4A",
+    "stats": {
+      "inserted": 69,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 69,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://mayohospital.gop.pk/updateddata/north_medical.php"
+  },
+  "nishtar-multan": {
+    "status": "imported",
+    "batch": "4B",
+    "stats": {
+      "inserted": 87,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 87,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://nmu.edu.pk/"
+  },
+  "sandeman-quetta": {
+    "status": "unavailable",
+    "batch": "4B",
+    "source": "https://health.balochistan.gov.pk/",
+    "reason": "Linked Balochistan Health Department portal covers provincial health ministry leadership and administration, not a Sandeman Provincial Hospital clinical consultant directory."
+  },
+  "services-lahore": {
+    "status": "imported",
+    "batch": "4B",
+    "stats": {
+      "inserted": 17,
+      "updated": 0,
+      "skipped_invalid": 0,
+      "hospital_total_doctors": 17,
+      "hospital_with_schedules": 0
+    },
+    "source": "https://sims.edu.pk/clinical-sciences/"
+  },
+  "siut-sukkur": {
+    "status": "unavailable",
+    "batch": "4B",
+    "source": "https://siut.org/about-us/our-hospitals",
+    "reason": "Official SIUT hospitals page gives facility overview only; SIUT's Heads of Departments directory lists main Karachi leadership without a separate Sukkur consultant roster."
+  }
+}

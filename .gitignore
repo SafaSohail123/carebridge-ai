@@ -1,0 +1,85 @@
+# CareBridge root .gitignore — keep datasets, patient data, secrets, DBs, weights, deps & backups local
+
+# Private datasets & patient data
+backend/private-data/
+backend/datasets/
+private-data/
+patient-data/
+patients/
+prescriptions/
+uploads/
+*.csv
+*.xlsx
+*.xls
+*.parquet
+
+# SQLite databases & indexes
+backend/indexes/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-wal
+*.db-shm
+
+# Credentials & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+*credentials*.json
+*service-account*.json
+*secrets*
+
+# Local model weights
+*.gguf
+*.ggml
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Dependencies, virtualenvs & build outputs
+node_modules/
+venv/
+.venv/
+backend/venv/
+.expo/
+dist/
+web-build/
+build/
+
+# Design references & local editor settings
+references/
+.vscode/
+
+# Backups, caches, logs & OS metadata
+backup/
+*.bak
+*.orig
+*.orig.*
+*.tmp
+*.swp
+*.swo
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tsbuildinfo
