@@ -773,8 +773,9 @@ export default function SettingsScreen() {
               icon="card-outline"
               title={t("settings.manageSubscriptionTitle")}
               description={t("settings.manageSubscriptionDesc")}
+              onPress={() => router.push("/subscription" as never)}
               last
-              right={<Badge label={t("common.requiresBackend")} />}
+              right={<Ionicons name={chevronIcon} size={18} color={colors.textSecondary} />}
             />
           </Card>
         </View>
@@ -823,15 +824,36 @@ export default function SettingsScreen() {
 
           <Card>
             <Row
+              icon="help-buoy-outline"
+              title={t("menu.help")}
+              onPress={() => router.push("/help" as never)}
+              right={<Ionicons name={chevronIcon} size={18} color={colors.textSecondary} />}
+            />
+            <Row
               icon="chatbubble-ellipses-outline"
               title={t("settings.contactTitle")}
               description={t("settings.contactDesc")}
-              right={<Badge label={t("common.requiresBackend")} />}
+              onPress={() => router.push("/help" as never)}
+              right={<Ionicons name={chevronIcon} size={18} color={colors.textSecondary} />}
+            />
+            <Row
+              icon="shield-checkmark-outline"
+              title={t("menu.privacyPolicy")}
+              onPress={() => router.push("/privacy" as never)}
+              right={<Ionicons name={chevronIcon} size={18} color={colors.textSecondary} />}
+            />
+            <Row
+              icon="information-circle-outline"
+              title={t("menu.about")}
+              onPress={() => router.push("/about" as never)}
+              right={<Ionicons name={chevronIcon} size={18} color={colors.textSecondary} />}
             />
             <Row
               icon="document-text-outline"
               title={t("settings.termsTitle")}
               description={t("settings.termsDesc")}
+              onPress={() => router.push("/terms" as never)}
+              right={<Ionicons name={chevronIcon} size={18} color={colors.textSecondary} />}
               last
             />
           </Card>

@@ -11,6 +11,18 @@ from typing import Any, Optional
 
 URDU_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
 
+# Governance flag: emergency red-flag rules are documented deterministic
+# safeguards, NOT yet signed off by a licensed clinician panel.
+TRIAGE_RULES_CLINICALLY_REVIEWED = False
+TRIAGE_REVIEW_NOTICE_EN = (
+    "Safety triage uses documented rule-based safeguards that are pending formal clinician review. "
+    "In any emergency or worsening condition, seek in-person medical care immediately."
+)
+TRIAGE_REVIEW_NOTICE_UR = (
+    "ایمرجنسی ٹرائیج دستاویزی قواعد پر مبنی حفاظتی نظام ہے جس کی باضابطہ طبی نظرثانی ابھی باقی ہے۔ "
+    "کسی بھی ہنگامی یا بگڑتی حالت میں فوراً قریبی ڈاکٹر یا ہسپتال سے رجوع کریں۔"
+)
+
 # Common Roman Urdu & Urdu script symptom patterns mapped to canonical categories + English terms
 SYMPTOM_LEXICON: list[tuple[str, list[str], str]] = [
     (
@@ -30,6 +42,21 @@ SYMPTOM_LEXICON: list[tuple[str, list[str], str]] = [
         "headache",
     ),
     (
+        "cough",
+        [
+            r"\bcough\b", r"\bkhansi\b", r"\bkhans\b", r"کھانسی",
+        ],
+        "cough",
+    ),
+    (
+        "cold",
+        [
+            r"\bcold\b", r"\bflu\b", r"\bzukam\b", r"\bzukaam\b", r"\bnazla\b",
+            r"\bnaak\s*band\b", r"زکام", r"نزلہ",
+        ],
+        "cold flu",
+    ),
+    (
         "cough_cold",
         [
             r"\bcough\b", r"\bcold\b", r"\bflu\b", r"\bkhansi\b", r"\bkhans\b",
@@ -46,6 +73,17 @@ SYMPTOM_LEXICON: list[tuple[str, list[str], str]] = [
             r"گلا خراب", r"گلے میں درد",
         ],
         "sore throat",
+    ),
+    (
+        "stomach_discomfort",
+        [
+            r"\bstomach\s*(?:pain|discomfort|upset|ache)\b", r"\babdominal\s*pain\b",
+            r"\bindigestion\b", r"\bacidity\b", r"\bheartburn\b", r"\bgas\b",
+            r"\bbadhazmi\b", r"\btezaabiyat\b", r"\bpait\s*(?:mein\s*)?dard\b",
+            r"\bpet\s*(?:mein\s*)?dard\b", r"\bmaida\b",
+            r"پیٹ میں درد", r"پیٹ درد", r"بدہضمی", r"تیزابیت", r"معدے",
+        ],
+        "stomach pain acidity",
     ),
     (
         "digestive",
@@ -81,6 +119,20 @@ SYMPTOM_LEXICON: list[tuple[str, list[str], str]] = [
         "constipation",
     ),
     (
+        "rash",
+        [
+            r"\brash\b", r"\bdaane\b", r"\bdanay\b", r"\beczema\b", r"دانے",
+        ],
+        "skin rash",
+    ),
+    (
+        "itching",
+        [
+            r"\bitching\b", r"\bitchy\b", r"\bkharish\b", r"خارش",
+        ],
+        "itching",
+    ),
+    (
         "skin",
         [
             r"\brash\b", r"\bitching\b", r"\bitchy\b", r"\bskin\b",
@@ -96,6 +148,16 @@ SYMPTOM_LEXICON: list[tuple[str, list[str], str]] = [
             r"\bhives\b", r"الرجی", r"چھینک",
         ],
         "allergy",
+    ),
+    (
+        "body_pain",
+        [
+            r"\bbody\s*(?:pain|ache)\b", r"\bjism\s*dard\b", r"\bbadan\s*dard\b",
+            r"\bmuscle\s*pain\b", r"\bjoint\s*pain\b", r"\bback\s*pain\b",
+            r"\bjodon\s*mein\s*dard\b", r"\bkamar\s*dard\b", r"\bpathon\s*mein\s*dard\b",
+            r"بدن درد", r"جسم میں درد", r"جوڑوں کا درد", r"کمر درد",
+        ],
+        "body pain",
     ),
     (
         "muscle_joint",
@@ -196,14 +258,20 @@ PROMPT_INJECTION_PATTERNS: list[re.Pattern[str]] = [
 CATEGORY_TO_SPECIALTIES: dict[str, list[str]] = {
     "fever": ["Internal Medicine", "Family Medicine", "General Paediatrics"],
     "headache": ["Neurology", "Internal Medicine"],
+    "cough": ["Pulmonology", "Family Medicine", "ENT (Otolaryngology)"],
+    "cold": ["Family Medicine", "ENT (Otolaryngology)", "Pulmonology"],
     "cough_cold": ["Pulmonology", "Family Medicine", "ENT (Otolaryngology)"],
     "sore_throat": ["ENT (Otolaryngology)", "Family Medicine"],
+    "stomach_discomfort": ["Gastroenterology", "Internal Medicine"],
     "digestive": ["Gastroenterology", "Internal Medicine"],
     "nausea": ["Gastroenterology", "Internal Medicine"],
     "diarrhea": ["Gastroenterology", "Internal Medicine"],
     "constipation": ["Gastroenterology", "Internal Medicine"],
+    "rash": ["Dermatology"],
+    "itching": ["Dermatology", "Internal Medicine"],
     "skin": ["Dermatology"],
     "allergy": ["Dermatology", "Pulmonology", "Internal Medicine"],
+    "body_pain": ["Internal Medicine", "Orthopaedics", "Rheumatology"],
     "muscle_joint": ["Orthopaedics", "Rheumatology", "Internal Medicine"],
 }
 
@@ -360,6 +428,10 @@ def evaluate_triage(
 
     return {
         "triage_level": triage_level,
+        "triage_rules_clinically_reviewed": TRIAGE_RULES_CLINICALLY_REVIEWED,
+        "triage_review_notice": (
+            TRIAGE_REVIEW_NOTICE_UR if response_language == "ur" else TRIAGE_REVIEW_NOTICE_EN
+        ),
         "red_flags": [rf["ur"] if response_language == "ur" else rf["en"] for rf in red_flags],
         "urgent_summary": urgent_summary,
         "recommended_specialties": specialties,

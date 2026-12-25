@@ -40,17 +40,25 @@ class MedicineRecord(BaseModel):
     name: str
     normalized_name: str
     ingredients: Optional[list[str]] = None
+    generic_name: Optional[str] = None
     strength: Optional[str] = None
     formulation: Optional[str] = None
     normalized_dosage_form: Optional[str] = None
     dosage_form_source: Optional[str] = None
+    route_of_administration: Optional[str] = None
+    release_type: Optional[str] = None
     manufacturer: Optional[str] = None
     dosage_administration: Optional[str] = None
+    frequency: Optional[str] = None
+    treatment_duration: Optional[str] = None
+    max_dose: Optional[str] = None
     reported_uses: Optional[list[str]] = None
     side_effects: Optional[list[str]] = None
     contraindications: Optional[list[str]] = None
     interactions: Optional[list[str]] = None
     warnings: Optional[list[str]] = None
+    pregnancy_breastfeeding_warnings: Optional[str] = None
+    storage_instructions: Optional[str] = None
     prescription_status: Optional[str] = None
     age_restriction: Optional[str] = None
     available_in: Optional[str] = None
@@ -62,6 +70,8 @@ class MedicineRecord(BaseModel):
     unverified_substitutes: Optional[list[str]] = None
     substitutes_disclaimer: Optional[str] = None
     document_url: Optional[str] = None
+    source_reference: Optional[dict[str, Any]] = None
+    data_quality_flags: Optional[list[str]] = None
     bm25_score: Optional[float] = None
 
 
@@ -152,10 +162,17 @@ class AlternativeComparisonItem(BaseModel):
     ingredients: list[str] = Field(default_factory=list)
     strength: Optional[str] = None
     dosage_form: Optional[str] = None
+    route_of_administration: Optional[str] = None
+    release_type: Optional[str] = None
     prescription_status: Optional[str] = None
     manufacturer: Optional[str] = None
     same_ingredients: Optional[bool] = None
     same_strength: Optional[bool] = None
+    same_dosage_form: Optional[bool] = None
+    same_route: Optional[bool] = None
+    same_release_type: Optional[bool] = None
+    same_prescription_status: Optional[bool] = None
+    comparison_category: str = "indication_or_listed_reference"
     differences: list[str] = Field(default_factory=list)
     verified_equivalent: bool = False
     pharmacist_confirmation_required: bool = True
@@ -187,8 +204,12 @@ class SourceReference(BaseModel):
     jurisdiction: str
     strength: Optional[str] = None
     formulation: Optional[str] = None
+    generic_name: Optional[str] = None
+    route_of_administration: Optional[str] = None
+    release_type: Optional[str] = None
     prescription_status: Optional[str] = None
     document_url: Optional[str] = None
+    source_reference: Optional[dict[str, Any]] = None
 
 
 class StructuredAnalysis(BaseModel):
@@ -218,6 +239,7 @@ class PharmacistResponse(BaseModel):
     detected_language: Optional[str] = None
     response_language: str = "en"
     triage_level: str = "routine"
+    triage_review_notice: Optional[str] = None
     red_flags: list[str] = Field(default_factory=list)
     follow_up_questions: list[str] = Field(default_factory=list)
     alternatives_comparison: list[AlternativeComparisonItem] = Field(default_factory=list)

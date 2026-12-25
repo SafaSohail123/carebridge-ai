@@ -350,3 +350,138 @@ def test_symptom_query_prefers_uses_and_excludes_vaccines() -> None:
     assert data["model_status"] == "fallback_deterministic"
     assert len(data["sources"]) > 0
     assert all("vaccine" not in s["name"].lower() for s in data["sources"])
+
+
+def test_phase2_official_smpc_extraction_and_mismatch_safeguard() -> None:
+    import sqlite3
+    from migrate_medicine_db import DB_PATH
+
+    # Verify extracted official SmPC record preserves provenance and clinical fields
+    anoro = client.get("/medicines/250208")
+    assert anoro.status_code == 200
+    med = anoro.json()["medicine"]
+    assert med["verification_status"] == "official_drap_smpc_extracted_unreviewed"
+    assert med["dosage_administration"] is not None
+    assert med["reported_uses"] is not None
+    assert med["storage_instructions"] is not None
+    assert med["source_reference"]["review_status"] == "auto_extracted_pending_pharmacist_review"
+
+    # Verify Epirubicin/Vinorelbine CSV mismatch was NOT overwritten
+    epi = client.get("/medicines/250216")
+    assert epi.status_code == 200
+    epi_med = epi.json()["medicine"]
+    assert epi_med["dosage_administration"] is None
+    assert epi_med["verification_status"] == "official_drap_registry_link"
+    assert any("mismatch" in f.lower() for f in (epi_med.get("data_quality_flags") or []))
+
+    # Verify Pakistan NEML 2025 scanned PDF is recorded honestly
+    con = sqlite3.connect(str(DB_PATH))
+    neml = con.execute(
+        "SELECT page_count, extraction_status, ocr_required FROM official_documents WHERE doc_key = 'gov_pk_neml_2025'"
+    ).fetchone()
+    con.close()
+    assert neml is not None
+    assert neml[0] == 72
+    assert neml[1] == "scanned_requires_ocr"
+    assert neml[2] == 1
+
+
+def test_phase2_dosage_numeric_grounding_rejects_invented_numbers() -> None:
+    # Even when official_dosage exists ("one inhalation once daily"), reject invented "3 tablets every 4 hours for 10 days"
+    raw = json.dumps(
+        {
+            "summary": "Take 3 tablets every 4 hours for 10 days.",
+            "matched_record_ids": [250208],
+            "key_information": ["Take 2 tablets twice daily for 5 days."],
+            "safety_warnings": ["Check label."],
+            "missing_information": [],
+            "recommended_next_steps": ["Consult a pharmacist."],
+        }
+    )
+    recs = [
+        {
+            "id": 250208,
+            "name": "Anoro Ellipta Dry Powder Inhaler",
+            "dosage_administration": "The recommended dose is 1 inhalation once daily.",
+            "frequency": "once daily",
+        }
+    ]
+    val = validate_llm_payload(raw, recs)
+    assert val is not None
+    assert "3 tablets" not in val["summary"].lower()
+    assert all("2 tablets" not in k.lower() for k in val["key_information"])
+    assert any("unsupported dosage claim" in n.lower() for n in val["validation_notes"])
+
+
+def test_phase2_six_dimension_alternatives_comparison() -> None:
+    from rag_service import compare_medicine_alternatives
+
+    base = {
+        "id": 1,
+        "name": "Panadol",
+        "ingredients": ["Paracetamol"],
+        "strength": "500mg",
+        "normalized_dosage_form": "Tablet",
+        "route_of_administration": "Oral",
+        "release_type": "Immediate",
+        "prescription_status": "No Prescription Required",
+        "unverified_substitutes": [],
+    }
+    alts = compare_medicine_alternatives(base, max_items=4)
+    for alt in alts:
+        assert "comparison_category" in alt
+        assert "route_of_administration" in alt
+        assert "release_type" in alt
+        assert "same_dosage_form" in alt
+        assert "same_route" in alt
+        assert "same_release_type" in alt
+        assert "same_prescription_status" in alt
+        assert alt["verified_equivalent"] is False
+        assert alt["pharmacist_confirmation_required"] is True
+
+
+def test_phase2_new_symptom_categories_and_triage_notice() -> None:
+    for text, expected in [
+        ("badan dard aur kharish", "body_pain"),
+        ("daane aur khansi", "rash"),
+        ("zukam aur pait mein dard", "cold"),
+    ]:
+        info = detect_language_and_normalize(text)
+        assert expected in info["matched_categories"], (text, info)
+
+    triage = evaluate_triage(text="chest pain", response_language="en")
+    assert triage["triage_level"] == "urgent"
+    assert triage["triage_rules_clinically_reviewed"] is False
+    assert "pending formal clinician review" in triage["triage_review_notice"].lower()
+
+    resp = client.post(
+        "/pharmacist",
+        json={"symptoms": "chest pain", "response_language": "ur"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["triage_level"] == "urgent"
+    assert data["triage_review_notice"] is not None
+
+
+def test_phase2_fastapi_missing_db_503_and_invalid_input() -> None:
+    bad_lang = client.post(
+        "/pharmacist",
+        json={"symptoms": "fever", "response_language": "fr"},
+    )
+    assert bad_lang.status_code == 422
+
+    blank_sym = client.post("/pharmacist", json={"symptoms": " "})
+    assert blank_sym.status_code == 422
+
+    with patch("main.list_medicines", side_effect=FileNotFoundError("Catalog missing")):
+        unavail = client.get("/medicines")
+        assert unavail.status_code == 503
+
+
+def test_phase2_dosage_forms_syrup_and_eye_drops() -> None:
+    for form_name in ("Syrup", "Drops", "Ointment", "Cream"):
+        r = client.get("/medicines", params={"dosage_form": form_name, "limit": 2})
+        assert r.status_code == 200
+        assert r.json()["total"] > 0
+

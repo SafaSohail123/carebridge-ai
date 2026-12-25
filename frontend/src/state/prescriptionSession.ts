@@ -68,6 +68,19 @@ export function getConfirmedPrescriptionForMedicine(
   return null;
 }
 
+export function getAllConfirmedPrescriptions(): ConfirmedPrescriptionRecord[] {
+  const seen = new Set<string>();
+  const out: ConfirmedPrescriptionRecord[] = [];
+  for (const rec of [...recordsById.values(), ...recordsByName.values()]) {
+    const key = `${rec.medicineId ?? ""}|${normalizeKey(rec.medicineName)}|${rec.confirmedAt}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(rec);
+    }
+  }
+  return out.sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt));
+}
+
 export function clearConfirmedPrescriptions(): void {
   recordsById.clear();
   recordsByName.clear();

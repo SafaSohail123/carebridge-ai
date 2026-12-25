@@ -118,7 +118,7 @@ export function MedicineScheduleCard({
       <Pressable
         accessibilityRole="button"
         style={[styles.reminderBtn, webPointer]}
-        onPress={() => router.push("/coming-soon?feature=reminders" as never)}
+        onPress={() => router.push("/reminders" as never)}
       >
         <Ionicons name="alarm-outline" size={16} color={COLORS.primary} />
         <Text style={styles.reminderBtnText}>

@@ -111,32 +111,40 @@ const PLANNED_SERVICES: ServiceCard[] = [
     titleKey: "dashboard.services.familyTitle",
     descKey: "dashboard.services.familyDesc",
     icon: "people-outline",
-    path: "/coming-soon?feature=family",
-    available: false,
+    path: "/family",
+    available: true,
   },
   {
     id: "reminders",
     titleKey: "dashboard.services.remindersTitle",
     descKey: "dashboard.services.remindersDesc",
     icon: "alarm-outline",
-    path: "/coming-soon?feature=reminders",
-    available: false,
+    path: "/reminders",
+    available: true,
   },
   {
     id: "records",
     titleKey: "dashboard.services.recordsTitle",
     descKey: "dashboard.services.recordsDesc",
     icon: "document-text-outline",
-    path: "/coming-soon?feature=records",
-    available: false,
+    path: "/records",
+    available: true,
+  },
+  {
+    id: "appointments",
+    titleKey: "menu.appointments",
+    descKey: "appointmentsPage.subtitle",
+    icon: "calendar-outline",
+    path: "/appointments",
+    available: true,
   },
   {
     id: "expenses",
     titleKey: "dashboard.services.expensesTitle",
     descKey: "dashboard.services.expensesDesc",
     icon: "wallet-outline",
-    path: "/coming-soon?feature=budget",
-    available: false,
+    path: "/budget",
+    available: true,
   },
 ];
 
@@ -667,7 +675,7 @@ export default function DashboardScreen() {
                       color={COLORS.textSecondary}
                     />
                   </View>
-                  <Badge label={t("dashboard.plannedBadge")} tone="neutral" />
+                  <Badge label={t("menu.sessionPreview")} tone="info" />
                 </View>
 
                 <Text style={styles.plannedTitle}>{t(service.titleKey)}</Text>
@@ -713,7 +721,7 @@ export default function DashboardScreen() {
 
               <Pressable
                 accessibilityRole="button"
-                onPress={() => go("/settings?section=notifications")}
+                onPress={() => go("/notifications")}
                 style={({ pressed }) => [
                   styles.panelLinkBtn,
                   pressed && { opacity: 0.75 },
@@ -721,7 +729,7 @@ export default function DashboardScreen() {
                 ]}
               >
                 <Text style={styles.panelLinkText}>
-                  {t("dashboard.notificationsManageBtn")}
+                  {t("notificationsPage.viewAllLink")}
                 </Text>
                 <Ionicons
                   name={forwardIcon}

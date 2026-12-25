@@ -432,10 +432,10 @@ export default function ProfileScreen() {
               icon="people-outline"
               title={t("profile.familyMembers")}
               description={t("profile.familyMembersDesc")}
-              onPress={() => router.navigate("/coming-soon?feature=family" as never)}
+              onPress={() => router.navigate("/family" as never)}
               right={
                 <View style={styles.shortcutRight}>
-                  <Badge label={t("common.unavailable")} />
+                  <Badge label={t("menu.sessionPreview")} tone="info" />
                   <Ionicons
                     name={chevronIcon}
                     size={18}
@@ -448,10 +448,10 @@ export default function ProfileScreen() {
               icon="document-text-outline"
               title={t("profile.healthRecords")}
               description={t("profile.healthRecordsDesc")}
-              onPress={() => router.navigate("/coming-soon?feature=records" as never)}
+              onPress={() => router.navigate("/records" as never)}
               right={
                 <View style={styles.shortcutRight}>
-                  <Badge label={t("common.unavailable")} />
+                  <Badge label={t("menu.sessionPreview")} tone="info" />
                   <Ionicons
                     name={chevronIcon}
                     size={18}
@@ -464,10 +464,39 @@ export default function ProfileScreen() {
               icon="alarm-outline"
               title={t("profile.medicineReminders")}
               description={t("profile.medicineRemindersDesc")}
-              onPress={() => router.navigate("/coming-soon?feature=reminders" as never)}
+              onPress={() => router.navigate("/reminders" as never)}
               right={
                 <View style={styles.shortcutRight}>
-                  <Badge label={t("common.unavailable")} />
+                  <Badge label={t("menu.sessionPreview")} tone="info" />
+                  <Ionicons
+                    name={chevronIcon}
+                    size={18}
+                    color={colors.textSecondary}
+                  />
+                </View>
+              }
+            />
+            <Row
+              icon="calendar-outline"
+              title={t("menu.appointments")}
+              description={t("appointmentsPage.subtitle")}
+              onPress={() => router.navigate("/appointments" as never)}
+              right={
+                <Ionicons
+                  name={chevronIcon}
+                  size={18}
+                  color={colors.textSecondary}
+                />
+              }
+            />
+            <Row
+              icon="wallet-outline"
+              title={t("menu.budget")}
+              description={t("budgetPage.subtitle")}
+              onPress={() => router.navigate("/budget" as never)}
+              right={
+                <View style={styles.shortcutRight}>
+                  <Badge label={t("menu.sessionPreview")} tone="info" />
                   <Ionicons
                     name={chevronIcon}
                     size={18}

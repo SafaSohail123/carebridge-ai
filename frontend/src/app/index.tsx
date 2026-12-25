@@ -99,21 +99,21 @@ const PLANNED_SERVICES: {
     icon: "people-outline",
     titleKey: "home.planned.familyTitle",
     descKey: "home.planned.familyDesc",
-    path: "/coming-soon?feature=family",
+    path: "/family",
   },
   {
     id: "reminders",
     icon: "alarm-outline",
     titleKey: "home.planned.remindersTitle",
     descKey: "home.planned.remindersDesc",
-    path: "/coming-soon?feature=reminders",
+    path: "/reminders",
   },
   {
     id: "expenses",
     icon: "wallet-outline",
     titleKey: "home.planned.expensesTitle",
     descKey: "home.planned.expensesDesc",
-    path: "/coming-soon?feature=budget",
+    path: "/budget",
   },
 ];
 
@@ -166,8 +166,12 @@ const FOOTER_SERVICE_LINKS = [
 
 const FOOTER_ACCOUNT_LINKS = [
   { labelKey: "menu.profile", path: "/profile" },
+  { labelKey: "menu.subscription", path: "/subscription" },
   { labelKey: "menu.settings", path: "/settings" },
-  { labelKey: "menu.help", path: "/settings?section=support" },
+  { labelKey: "menu.help", path: "/help" },
+  { labelKey: "menu.about", path: "/about" },
+  { labelKey: "menu.privacyPolicy", path: "/privacy" },
+  { labelKey: "menu.termsOfUse", path: "/terms" },
   { labelKey: "home.signIn", path: "/login" },
   { labelKey: "home.createAccount", path: "/register" },
 ] as const;
@@ -780,7 +784,7 @@ export default function WelcomeScreen() {
             <View style={styles.faqMoreWrap}>
               <PressableScale
                 accessibilityRole="link"
-                onPress={() => go("/settings?section=support")}
+                onPress={() => go("/help")}
                 style={styles.heroTextLink}
               >
                 <Text style={styles.cardFooterLinkText}>

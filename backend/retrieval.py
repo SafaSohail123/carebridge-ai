@@ -80,7 +80,20 @@ def _build_fts_query(query: str, operator: str = "AND") -> Optional[str]:
     return joiner.join(f'"{token}"*' for token in unique_tokens)
 
 
+def _parse_json_dict(raw: Optional[str]) -> Optional[dict[str, Any]]:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    return None
+
+
 def _row_to_record(row: sqlite3.Row, score: Optional[float] = None) -> dict[str, Any]:
+    keys = set(row.keys())
     norm_form, form_source = detect_dosage_form(row["formulation"], row["name"])
     record: dict[str, Any] = {
         "id": row["id"],
@@ -94,17 +107,25 @@ def _row_to_record(row: sqlite3.Row, score: Optional[float] = None) -> dict[str,
         "name": row["name"],
         "normalized_name": row["normalized_name"],
         "ingredients": _parse_json_list(row["ingredients"]),
+        "generic_name": row["generic_name"] if "generic_name" in keys else None,
         "strength": row["strength"],
         "formulation": row["formulation"],
         "normalized_dosage_form": norm_form,
         "dosage_form_source": form_source,
+        "route_of_administration": row["route_of_administration"] if "route_of_administration" in keys else None,
+        "release_type": row["release_type"] if "release_type" in keys else None,
         "manufacturer": row["manufacturer"],
         "dosage_administration": row["dosage_administration"],
+        "frequency": row["frequency"] if "frequency" in keys else None,
+        "treatment_duration": row["treatment_duration"] if "treatment_duration" in keys else None,
+        "max_dose": row["max_dose"] if "max_dose" in keys else None,
         "reported_uses": _parse_json_list(row["reported_uses"]),
         "side_effects": _parse_json_list(row["side_effects"]),
         "contraindications": _parse_json_list(row["contraindications"]),
         "interactions": _parse_json_list(row["interactions"]),
         "warnings": _parse_json_list(row["warnings"]),
+        "pregnancy_breastfeeding_warnings": row["pregnancy_breastfeeding_warnings"] if "pregnancy_breastfeeding_warnings" in keys else None,
+        "storage_instructions": row["storage_instructions"] if "storage_instructions" in keys else None,
         "prescription_status": row["prescription_status"],
         "age_restriction": row["age_restriction"],
         "available_in": row["available_in"],
@@ -116,6 +137,8 @@ def _row_to_record(row: sqlite3.Row, score: Optional[float] = None) -> dict[str,
         "unverified_substitutes": _parse_json_list(row["unverified_substitutes"]),
         "substitutes_disclaimer": row["substitutes_disclaimer"],
         "document_url": row["document_url"],
+        "source_reference": _parse_json_dict(row["source_reference_json"]) if "source_reference_json" in keys else None,
+        "data_quality_flags": _parse_json_list(row["data_quality_flags"]) if "data_quality_flags" in keys else None,
     }
     if score is not None:
         record["bm25_score"] = score
@@ -520,6 +543,17 @@ def retrieve_for_clinical_query(
 
     conn = _connect(db_path)
     try:
+        joined_q = " ".join(query_texts)
+        requested_form, _ = detect_dosage_form(None, joined_q)
+        asks_side_effects = bool(re.search(r"\bside\s*effects?\b|\badverse\b|\bnuksan\b", joined_q, re.I))
+
+        def _build_scoped_query(tok_list: list[str], op: str) -> str:
+            # Never match symptom/indication queries against side_effects column!
+            if asks_side_effects:
+                return f" {op} ".join(f'"{t}"*' for t in tok_list)
+            cols = "{name normalized_name ingredients strength formulation reported_uses dosage_administration}"
+            return f" {op} ".join(f'{cols} : "{t}"*' for t in tok_list)
+
         if prefer_uses:
             selected_sym: list[dict[str, Any]] = []
             seen_sym: set[int] = set()
@@ -535,6 +569,7 @@ def retrieve_for_clinical_query(
                 "stomach", "acidity", "gastric", "indigestion", "nausea", "vomiting",
                 "diarrhea", "constipation", "rash", "itching", "skin", "allergy",
                 "muscle", "joint", "back", "ache", "mild", "moderate", "body",
+                "discomfort", "pain", "itch", "itchy",
             }
             brand_candidates = [t for t in terms if t.lower() not in symptom_words and len(t) >= 4]
             if brand_candidates:
@@ -547,7 +582,9 @@ def retrieve_for_clinical_query(
                     WHERE medicines_fts MATCH ?
                       AND LOWER(m.name) NOT LIKE '%vaccine%'
                     ORDER BY
-                      CASE WHEN m.prescription_status IS NOT NULL THEN 0 ELSE 1 END,
+                      CASE WHEN m.dosage_administration IS NOT NULL THEN 0
+                           WHEN m.prescription_status IS NOT NULL THEN 1
+                           ELSE 2 END,
                       score ASC, m.id ASC
                     LIMIT ?
                     """,
@@ -568,10 +605,11 @@ def retrieve_for_clinical_query(
                       AND LOWER(m.name) NOT LIKE '%vaccine%'
                       AND LOWER(COALESCE(m.reported_uses, '')) NOT LIKE '%typhoid%'
                     ORDER BY
-                      CASE WHEN m.prescription_status = 'No Prescription Required' THEN 0
-                           WHEN m.authority_type != 'third_party' THEN 1
-                           WHEN m.prescription_status IS NOT NULL THEN 2
-                           ELSE 3 END,
+                      CASE WHEN m.dosage_administration IS NOT NULL AND m.authority_type = 'official_drap' THEN 0
+                           WHEN m.prescription_status = 'No Prescription Required' THEN 1
+                           WHEN m.authority_type != 'third_party' THEN 2
+                           WHEN m.prescription_status IS NOT NULL THEN 3
+                           ELSE 4 END,
                       score ASC, m.id ASC
                     LIMIT ?
                     """,
@@ -583,23 +621,23 @@ def retrieve_for_clinical_query(
             if selected_sym:
                 return selected_sym
 
-        and_query = " AND ".join(f'"{t}"*' for t in terms[:6])
-        or_query = " OR ".join(f'"{t}"*' for t in terms[:8])
+        and_query = _build_scoped_query(terms[:6], "AND")
+        or_query = _build_scoped_query(terms[:8], "OR")
 
         official_auth = ["official_drap", "drap_formulary_reference"]
         third_party_auth = ["third_party"]
 
         official_hits = _fts_search_with_operator(
-            conn, and_query, authority_types=official_auth, limit=4
+            conn, and_query, authority_types=official_auth, limit=6
         )
         third_party_hits = _fts_search_with_operator(
-            conn, and_query, authority_types=third_party_auth, limit=5
+            conn, and_query, authority_types=third_party_auth, limit=6
         )
 
         # If strict AND returned very few results, broaden using OR
         if len(official_hits) < 2:
             more_off = _fts_search_with_operator(
-                conn, or_query, authority_types=official_auth, limit=5
+                conn, or_query, authority_types=official_auth, limit=6
             )
             existing = {r["id"] for r in official_hits}
             official_hits.extend(r for r in more_off if r["id"] not in existing)
@@ -611,9 +649,22 @@ def retrieve_for_clinical_query(
             existing = {r["id"] for r in third_party_hits}
             third_party_hits.extend(r for r in more_tp if r["id"] not in existing)
 
-        # Prioritize third-party rows that carry richer fields (prescription status, uses, side effects)
+        # Prioritize extracted official SmPC text and requested dosage form
+        def _official_rank(r: dict[str, Any]) -> tuple[Any, ...]:
+            form_match = 0 if (requested_form and r.get("normalized_dosage_form") == requested_form) else 1
+            return (
+                0 if r.get("dosage_administration") else 1,
+                form_match,
+                0 if r.get("authority_type") == "official_drap" else 1,
+                r.get("bm25_score", 0.0),
+            )
+
+        official_hits.sort(key=_official_rank)
+
+        # Prioritize third-party rows that carry richer fields + requested dosage form
         third_party_hits.sort(
             key=lambda r: (
+                0 if (requested_form and r.get("normalized_dosage_form") == requested_form) else 1,
                 0 if r.get("prescription_status") else 1,
                 0 if r.get("reported_uses") else 1,
                 0 if r.get("side_effects") else 1,

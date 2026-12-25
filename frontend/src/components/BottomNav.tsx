@@ -48,7 +48,18 @@ export default function BottomNav() {
   const current = normalizePathname(pathname);
   const isSecondaryRoute =
     current === "/profile" ||
+    current === "/family" ||
+    current === "/records" ||
+    current === "/reminders" ||
+    current === "/appointments" ||
+    current === "/budget" ||
+    current === "/notifications" ||
+    current === "/subscription" ||
     current === "/settings" ||
+    current === "/help" ||
+    current === "/about" ||
+    current === "/privacy" ||
+    current === "/terms" ||
     current === "/coming-soon" ||
     current === "/hospitals" ||
     current === "/doctors" ||

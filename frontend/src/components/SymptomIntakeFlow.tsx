@@ -45,19 +45,24 @@ type Props = {
 const SYMPTOM_CATEGORY_KEYS = [
   "fever",
   "headache",
-  "cough_cold",
+  "cough",
+  "cold",
   "sore_throat",
-  "digestive",
+  "body_pain",
+  "stomach_discomfort",
   "nausea",
-  "diarrhea",
-  "constipation",
-  "skin",
-  "allergy",
-  "muscle_joint",
+  "rash",
+  "itching",
   "other",
 ] as const;
 
-const DURATION_OPTIONS = ["Today", "1–3 days", "4–7 days", "Over a week"];
+const DURATION_OPTIONS = [
+  { value: "Hours (under 24h)", labelKey: "aiChat.intake.durationHours" },
+  { value: "1–3 days", labelKey: "aiChat.intake.durationDays1to3" },
+  { value: "4–7 days", labelKey: "aiChat.intake.durationDays4to7" },
+  { value: "1–2 weeks", labelKey: "aiChat.intake.durationWeeks1to2" },
+  { value: "Over 2 weeks", labelKey: "aiChat.intake.durationWeeksOver2" },
+] as const;
 const CITY_QUICK_OPTIONS = [
   "Karachi",
   "Lahore",
@@ -71,9 +76,10 @@ const CITY_QUICK_OPTIONS = [
 
 const LOCATION_RELEVANT_CATS = new Set([
   "headache",
-  "digestive",
-  "skin",
-  "muscle_joint",
+  "stomach_discomfort",
+  "rash",
+  "itching",
+  "body_pain",
   "sore_throat",
   "other",
 ]);
@@ -93,6 +99,8 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
 
   const [step, setStep] = useState(0);
   const [validationError, setValidationError] = useState("");
+  const [showAdultWeight, setShowAdultWeight] = useState(false);
+  const [followUpAnswer, setFollowUpAnswer] = useState("");
   const [data, setData] = useState<SymptomIntakePayload>({
     patientFor: "self",
     age: "",
@@ -111,25 +119,35 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
   });
 
   const numericAge = data.age.trim() ? Number(data.age) : NaN;
-  const showWeightField = !Number.isNaN(numericAge) && numericAge < 16;
+  const showWeightField =
+    (!Number.isNaN(numericAge) && numericAge < 16) || showAdultWeight;
   const showLocationField =
     data.categories.length === 0 ||
     data.categories.some((c) => LOCATION_RELEVANT_CATS.has(c));
   const showPregnancyField = Number.isNaN(numericAge) || numericAge >= 12;
 
+  const conditionalFollowUp = useMemo(() => {
+    const cats = new Set(data.categories);
+    if (cats.has("fever")) return t("aiChat.intake.followUpFever");
+    if (cats.has("cough") || cats.has("cold")) return t("aiChat.intake.followUpResp");
+    if (cats.has("rash") || cats.has("itching")) return t("aiChat.intake.followUpSkin");
+    if (cats.has("stomach_discomfort") || cats.has("nausea"))
+      return t("aiChat.intake.followUpStomach");
+    return null;
+  }, [data.categories, t]);
+
   const catLabels: Record<string, string> = useMemo(
     () => ({
       fever: t("aiChat.symptoms.fever"),
       headache: t("aiChat.symptoms.headache"),
-      cough_cold: t("aiChat.symptoms.cough_cold"),
+      cough: t("aiChat.symptoms.cough"),
+      cold: t("aiChat.symptoms.cold"),
       sore_throat: t("aiChat.symptoms.sore_throat"),
-      digestive: t("aiChat.symptoms.digestive"),
+      body_pain: t("aiChat.symptoms.body_pain"),
+      stomach_discomfort: t("aiChat.symptoms.stomach_discomfort"),
       nausea: t("aiChat.symptoms.nausea"),
-      diarrhea: t("aiChat.symptoms.diarrhea"),
-      constipation: t("aiChat.symptoms.constipation"),
-      skin: t("aiChat.symptoms.skin"),
-      allergy: t("aiChat.symptoms.allergy"),
-      muscle_joint: t("aiChat.symptoms.muscle_joint"),
+      rash: t("aiChat.symptoms.rash"),
+      itching: t("aiChat.symptoms.itching"),
       other: t("aiChat.symptoms.other"),
     }),
     [t]
@@ -243,7 +261,7 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
             onChangeText={(val) => setData((p) => ({ ...p, age: val }))}
           />
 
-          {showWeightField && (
+          {showWeightField ? (
             <>
               <Text style={styles.question}>{t("pharmacist.weightLabel")}</Text>
               <TextInput
@@ -255,6 +273,16 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
                 onChangeText={(val) => setData((p) => ({ ...p, weight: val }))}
               />
             </>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAdultWeight(true)}
+              style={[{ alignSelf: isRtl ? "flex-end" : "flex-start", paddingVertical: 4 }, webPointer]}
+            >
+              <Text style={styles.editLink}>
+                + {t("aiChat.intake.addWeightToggle")}
+              </Text>
+            </Pressable>
           )}
         </View>
       )}
@@ -314,26 +342,41 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
           <View style={styles.chipWrap}>
             {DURATION_OPTIONS.map((opt) => (
               <Pressable
-                key={opt}
+                key={opt.value}
                 accessibilityRole="button"
-                onPress={() => setData((p) => ({ ...p, duration: opt }))}
+                onPress={() => setData((p) => ({ ...p, duration: opt.value }))}
                 style={[
                   styles.chip,
-                  data.duration === opt && styles.chipActive,
+                  data.duration === opt.value && styles.chipActive,
                   webPointer,
                 ]}
               >
                 <Text
                   style={[
                     styles.chipText,
-                    data.duration === opt && styles.chipTextActive,
+                    data.duration === opt.value && styles.chipTextActive,
                   ]}
                 >
-                  {opt}
+                  {t(opt.labelKey)}
                 </Text>
               </Pressable>
             ))}
           </View>
+
+          {conditionalFollowUp && (
+            <>
+              <Text style={styles.question}>
+                {t("aiChat.intake.followUpTitle")}: {conditionalFollowUp}
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder={t("aiChat.intake.followUpPlaceholder")}
+                placeholderTextColor={COLORS.textSecondary}
+                value={followUpAnswer}
+                onChangeText={setFollowUpAnswer}
+              />
+            </>
+          )}
 
           <Text style={styles.question}>{t("aiChat.intake.severityLabel")}</Text>
           <View style={styles.chipWrap}>
@@ -554,6 +597,38 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
                     },
                   ]
                 : []),
+              ...(data.conditions.trim()
+                ? [
+                    {
+                      label: t("aiChat.intake.conditionsLabel"),
+                      val: data.conditions.trim(),
+                      editStep: 3,
+                    },
+                  ]
+                : []),
+              ...(data.pregnancyBreastfeeding !== "na"
+                ? [
+                    {
+                      label: t("aiChat.intake.pregnancySummaryLabel"),
+                      val:
+                        data.pregnancyBreastfeeding === "yes"
+                          ? t("aiChat.intake.pregnancyYes")
+                          : t("aiChat.intake.pregnancyNo"),
+                      editStep: 3,
+                    },
+                  ]
+                : []),
+              ...(followUpAnswer.trim() || data.additionalDetails.trim()
+                ? [
+                    {
+                      label: t("aiChat.intake.followUpSummaryLabel"),
+                      val: [followUpAnswer.trim(), data.additionalDetails.trim()]
+                        .filter(Boolean)
+                        .join(" · "),
+                      editStep: followUpAnswer.trim() ? 2 : 3,
+                    },
+                  ]
+                : []),
             ].map((row) => (
               <View key={row.label} style={styles.reviewRow}>
                 <View style={{ flex: 1, gap: 2 }}>
@@ -600,7 +675,17 @@ export function SymptomIntakeFlow({ onSubmit, onCancel }: Props) {
         ) : (
           <Pressable
             accessibilityRole="button"
-            onPress={() => onSubmit(data)}
+            onPress={() =>
+              onSubmit({
+                ...data,
+                additionalDetails: [
+                  followUpAnswer.trim(),
+                  data.additionalDetails.trim(),
+                ]
+                  .filter(Boolean)
+                  .join(" | "),
+              })
+            }
             style={[styles.primaryBtn, webPointer]}
           >
             <Ionicons

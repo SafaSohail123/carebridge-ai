@@ -195,7 +195,19 @@ export default function PharmacistScreen() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [composerText, setComposerText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingElapsedSec, setLoadingElapsedSec] = useState(0);
   const [inlineError, setInlineError] = useState("");
+
+  useEffect(() => {
+    if (!loading) {
+      setLoadingElapsedSec(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setLoadingElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [loading]);
 
   // Autocomplete & spelling confirmation
   const [confirmedSelection, setConfirmedSelection] =
@@ -394,8 +406,26 @@ export default function PharmacistScreen() {
       return;
     }
 
-    const parts = raw.split(/[\s,;|]+/).filter((p) => p.length >= 2);
-    const term = parts.length <= 2 ? raw : parts[parts.length - 1] ?? raw;
+    const NON_MED_TOKENS = new Set([
+      "side", "effect", "effects", "use", "uses", "used", "for", "about", "what",
+      "is", "are", "the", "a", "an", "and", "or", "to", "of", "in", "on", "with",
+      "how", "can", "should", "take", "alternative", "alternatives", "substitute",
+      "instead", "please", "tell", "me", "my", "check", "dose", "dosage", "info",
+      "information", "review", "find", "hai", "hain", "aur", "mein", "ka", "ki",
+      "ke", "kya", "dard", "bukhar", "khansi", "gala", "kharab", "pait", "sar",
+      "tablet", "tablets", "capsule", "capsules", "syrup", "drops", "cream",
+      "ointment", "gel", "inhaler", "injection", "spray", "sachet", "patch",
+    ]);
+    const parts = raw
+      .replace(/[^A-Za-z0-9\s\-]/g, " ")
+      .split(/\s+/)
+      .filter((p) => p.length >= 3 && !/^\d/.test(p) && !NON_MED_TOKENS.has(p.toLowerCase()));
+    if (parts.length === 0) {
+      setLiveSuggestions([]);
+      setLivePrompt(null);
+      return;
+    }
+    const term = parts.length === 1 ? parts[0] : parts[0];
     const reqId = ++suggestCounter.current;
     const timer = setTimeout(async () => {
       setSuggestLoading(true);
@@ -1440,6 +1470,27 @@ export default function PharmacistScreen() {
                   {msg.text}
                 </Text>
 
+                {isUser && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[{ alignSelf: "flex-end", marginTop: 4 }, webPointer]}
+                    onPress={() => {
+                      setComposerText(msg.text);
+                      if (activeMode === "home") setActiveMode("medicine");
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, color: COLORS.onBannerMuted, textDecorationLine: "underline" }}>
+                      {t("aiChat.editAndReask")}
+                    </Text>
+                  </Pressable>
+                )}
+
+                {resp?.triage_review_notice && (isUrgent || resp.intent === "symptoms") && (
+                  <Text style={styles.helperText}>
+                    {resp.triage_review_notice}
+                  </Text>
+                )}
+
                 {msg.isError && msg.retryPayload && (
                   <Pressable
                     accessibilityRole="button"
@@ -1514,6 +1565,12 @@ export default function PharmacistScreen() {
                         detail?.normalized_dosage_form ??
                         detail?.formulation ??
                         src.formulation;
+                      const route = detail?.route_of_administration ?? src.route_of_administration;
+                      const releaseType = detail?.release_type ?? src.release_type;
+                      const genericLabel =
+                        detail?.generic_name ||
+                        src.generic_name ||
+                        (detail?.ingredients?.length ? detail.ingredients.join(", ") : null);
                       const shortUses = (detail?.reported_uses ?? []).slice(0, 3);
                       const shortSe = (detail?.side_effects ?? []).slice(0, 5);
                       const precautions = [
@@ -1525,6 +1582,7 @@ export default function PharmacistScreen() {
                       const pharmsOpen = Boolean(openPharmaciesIds[cardKey]);
                       const hasMore =
                         Boolean(detail?.manufacturer) ||
+                        Boolean(detail?.storage_instructions) ||
                         (detail?.interactions?.length ?? 0) > 0 ||
                         (detail?.unverified_substitutes?.length ?? 0) > 0;
 
@@ -1533,15 +1591,14 @@ export default function PharmacistScreen() {
                           <View style={styles.medHeader}>
                             <View style={{ flex: 1, gap: 2 }}>
                               <Text style={styles.medName}>{src.name}</Text>
-                              {detail?.ingredients &&
-                                detail.ingredients.length > 0 && (
-                                  <Text style={styles.medGeneric}>
-                                    {detail.ingredients.join(", ")}
-                                  </Text>
-                                )}
-                              {(strength || form) && (
+                              {genericLabel ? (
+                                <Text style={styles.medGeneric}>
+                                  {genericLabel}
+                                </Text>
+                              ) : null}
+                              {(strength || form || route || releaseType) && (
                                 <Text style={styles.medMeta}>
-                                  {[strength, form].filter(Boolean).join(" · ")}
+                                  {[strength, form, route, releaseType].filter(Boolean).join(" · ")}
                                 </Text>
                               )}
                             </View>
@@ -1630,11 +1687,38 @@ export default function PharmacistScreen() {
                                 {detail?.dosage_administration?.trim() ||
                                   t("medicines.otcDosageFallback")}
                               </Text>
+                            ) : detail?.dosage_administration?.trim() ? (
+                              <View style={{ gap: 4 }}>
+                                <Text style={styles.medBodyText}>
+                                  {detail.dosage_administration}
+                                </Text>
+                                <Text style={styles.helperText}>
+                                  {t("medicines.unknownRxGuidance")}
+                                </Text>
+                              </View>
                             ) : (
                               <Text style={styles.medBodyText}>
                                 {t("medicines.unknownRxGuidance")}
                               </Text>
                             )}
+                            {detail?.frequency ? (
+                              <Text style={styles.helperText}>
+                                {t("aiChat.frequencyLabel")}: {detail.frequency}
+                              </Text>
+                            ) : null}
+                            {detail?.treatment_duration ? (
+                              <Text style={styles.helperText}>
+                                {t("aiChat.durationLabel")}: {detail.treatment_duration}
+                              </Text>
+                            ) : null}
+                            {detail?.max_dose ? (
+                              <Text style={styles.helperText}>
+                                {t("aiChat.maxDoseLabel")}: {detail.max_dose}
+                              </Text>
+                            ) : null}
+                            <Text style={styles.helperText}>
+                              {t("aiChat.labelVsAdviceNote")}
+                            </Text>
                           </View>
 
                           {shortSe.length > 0 && (
@@ -1648,14 +1732,26 @@ export default function PharmacistScreen() {
                             </View>
                           )}
 
-                          {precautions.length > 0 && (
+                          {(precautions.length > 0 || detail?.age_restriction || detail?.pregnancy_breastfeeding_warnings) && (
                             <View style={styles.medSection}>
                               <Text style={styles.medSectionLabel}>
                                 {t("medicines.precautionsTitle")}
                               </Text>
-                              <Text style={styles.medBodyText}>
-                                {precautions.join(" ")}
-                              </Text>
+                              {precautions.length > 0 && (
+                                <Text style={styles.medBodyText}>
+                                  {precautions.slice(0, 3).join(" ")}
+                                </Text>
+                              )}
+                              {detail?.age_restriction ? (
+                                <Text style={styles.helperText}>
+                                  {t("aiChat.ageRestrictionsLabel")}: {detail.age_restriction}
+                                </Text>
+                              ) : null}
+                              {detail?.pregnancy_breastfeeding_warnings ? (
+                                <Text style={styles.helperText}>
+                                  {t("aiChat.pregnancyWarningsLabel")}: {detail.pregnancy_breastfeeding_warnings}
+                                </Text>
+                              ) : null}
                             </View>
                           )}
 
@@ -1750,6 +1846,12 @@ export default function PharmacistScreen() {
                                   {detail.manufacturer}
                                 </Text>
                               ) : null}
+                              {detail?.storage_instructions ? (
+                                <Text style={styles.helperText}>
+                                  {t("aiChat.storageLabel")}:{" "}
+                                  {detail.storage_instructions}
+                                </Text>
+                              ) : null}
                               {detail?.interactions &&
                                 detail.interactions.length > 0 && (
                                   <Text style={styles.helperText}>
@@ -1784,25 +1886,78 @@ export default function PharmacistScreen() {
                       <Text style={styles.helperText}>
                         {t("medicines.alternativesUnverifiedNote")}
                       </Text>
-                      {resp.alternatives_comparison.map((alt, i) => (
-                        <View key={`${alt.name}-${i}`} style={styles.medCard}>
-                          <Text style={styles.medName}>{alt.name}</Text>
-                          <Text style={styles.helperText}>
-                            {[
-                              alt.ingredients.join(", "),
-                              alt.strength,
-                              alt.dosage_form,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Text>
-                          {alt.differences.length > 0 && (
-                            <Text style={styles.warnText}>
-                              {alt.differences.join(" · ")}
+                      {resp.alternatives_comparison.map((alt, i) => {
+                        const isSameIng =
+                          alt.comparison_category === "same_ingredient_candidate";
+                        return (
+                          <View key={`${alt.name}-${i}`} style={styles.medCard}>
+                            <View style={styles.medHeader}>
+                              <Text style={[styles.medName, { flex: 1 }]}>
+                                {alt.name}
+                              </Text>
+                              <View
+                                style={[
+                                  styles.rxBadge,
+                                  {
+                                    backgroundColor: isSameIng
+                                      ? COLORS.mintSurface
+                                      : COLORS.surfaceAlt,
+                                    borderColor: isSameIng
+                                      ? COLORS.mintBorder
+                                      : COLORS.border,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.rxBadgeText,
+                                    {
+                                      color: isSameIng
+                                        ? COLORS.primary
+                                        : COLORS.textSecondary,
+                                    },
+                                  ]}
+                                >
+                                  {isSameIng
+                                    ? t("aiChat.sameIngredientBadge")
+                                    : t("aiChat.referenceOnlyBadge")}
+                                </Text>
+                              </View>
+                            </View>
+                            {alt.ingredients.length > 0 && (
+                              <Text style={styles.medGeneric}>
+                                {alt.ingredients.join(", ")}
+                              </Text>
+                            )}
+                            <Text style={styles.helperText}>
+                              {[
+                                alt.strength
+                                  ? `${t("aiChat.compareStrengthLabel")}: ${alt.strength}`
+                                  : null,
+                                alt.dosage_form
+                                  ? `${t("aiChat.compareFormLabel")}: ${alt.dosage_form}`
+                                  : null,
+                                alt.route_of_administration
+                                  ? `${t("aiChat.compareRouteLabel")}: ${alt.route_of_administration}`
+                                  : null,
+                                alt.release_type
+                                  ? `${t("aiChat.compareReleaseLabel")}: ${alt.release_type}`
+                                  : null,
+                                alt.prescription_status
+                                  ? `${t("aiChat.compareRxLabel")}: ${alt.prescription_status}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </Text>
-                          )}
-                        </View>
-                      ))}
+                            {alt.differences.length > 0 && (
+                              <Text style={styles.warnText}>
+                                {alt.differences.join(" · ")}
+                              </Text>
+                            )}
+                          </View>
+                        );
+                      })}
                     </View>
                   )}
 
@@ -1945,22 +2100,49 @@ export default function PharmacistScreen() {
                     </Pressable>
                     {sourcesOpen && (
                       <View style={styles.sourcesBody}>
-                        {resp.sources.map((s) => (
-                          <View key={s.id} style={{ gap: 2 }}>
-                            <Text style={styles.sourceTitle}>{s.name}</Text>
-                            {s.document_url && (
-                              <Pressable
-                                accessibilityRole="link"
-                                style={webPointer}
-                                onPress={() => openUrl(s.document_url!)}
-                              >
-                                <Text style={styles.outlineBtnText}>
-                                  {t("medicines.openOfficialPdf")}
-                                </Text>
-                              </Pressable>
-                            )}
-                          </View>
-                        ))}
+                        {resp.sources.map((s) => {
+                          const ref = s.source_reference;
+                          const label =
+                            ref?.extraction_status === "extracted_text"
+                              ? t("aiChat.officialDocPendingReview")
+                              : s.authority_type === "official_drap"
+                              ? t("aiChat.officialDocLinkOnly")
+                              : s.authority_type === "drap_formulary_reference"
+                              ? t("aiChat.formularyRefLabel")
+                              : t("aiChat.generalCatalogRefLabel");
+                          return (
+                            <View key={s.id} style={{ gap: 2 }}>
+                              <Text style={styles.sourceTitle}>
+                                {ref?.document_title || s.name}
+                              </Text>
+                              <Text style={styles.helperText}>{label}</Text>
+                              <View style={styles.inlineBtnsRow}>
+                                {s.document_url && (
+                                  <Pressable
+                                    accessibilityRole="link"
+                                    style={webPointer}
+                                    onPress={() => openUrl(s.document_url!)}
+                                  >
+                                    <Text style={styles.outlineBtnText}>
+                                      {t("medicines.openOfficialPdf")}
+                                    </Text>
+                                  </Pressable>
+                                )}
+                                {ref?.archive_url && (
+                                  <Pressable
+                                    accessibilityRole="link"
+                                    style={webPointer}
+                                    onPress={() => openUrl(ref.archive_url!)}
+                                  >
+                                    <Text style={styles.outlineBtnText}>
+                                      {t("aiChat.openArchivePdf")}
+                                    </Text>
+                                  </Pressable>
+                                )}
+                              </View>
+                            </View>
+                          );
+                        })}
                       </View>
                     )}
                   </View>
@@ -1970,11 +2152,36 @@ export default function PharmacistScreen() {
           );
         })}
 
-        {/* Loading indicator with Cancel button */}
+        {/* Ask Another Question shortcut after replies */}
+        {!loading && messages.length > 0 && activeMode !== "symptoms" && (
+          <View style={styles.inlineBtnsRow}>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.outlineBtn, webPointer]}
+              onPress={() => {
+                setConfirmedSelection(null);
+                setComposerText("");
+                setActiveMode("medicine");
+              }}
+            >
+              <Ionicons name="add-circle-outline" size={14} color={COLORS.primary} />
+              <Text style={styles.outlineBtnText}>
+                {t("aiChat.askAnotherQuestion")}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Loading indicator with elapsed seconds and Cancel button */}
         {loading && (
           <View style={styles.loadingBubble}>
             <ActivityIndicator size="small" color={COLORS.primary} />
-            <Text style={styles.loadingText}>{t("aiChat.thinking")}</Text>
+            <Text style={styles.loadingText}>
+              {t("aiChat.thinking")}
+              {loadingElapsedSec >= 2
+                ? ` (${t("aiChat.elapsedSeconds", { seconds: loadingElapsedSec })})`
+                : ""}
+            </Text>
             <Pressable
               accessibilityRole="button"
               style={[styles.cancelBtn, webPointer]}

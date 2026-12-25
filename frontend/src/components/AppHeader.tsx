@@ -381,13 +381,25 @@ export default function AppHeader() {
           </Text>
           <Pressable
             accessibilityRole="link"
-            onPress={() => go("/settings?section=notifications")}
+            onPress={() => go("/notifications")}
             style={[
               { marginTop: 12 },
               Platform.OS === "web" ? ({ cursor: "pointer" } as ViewStyle) : null,
             ]}
           >
-            <Text style={{ fontSize: 13, fontWeight: "600", color: colors.primary }}>
+            <Text style={{ fontSize: 13.5, fontWeight: "700", color: colors.primary }}>
+              {t("notificationsPage.viewAllLink")}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => go("/settings?section=notifications")}
+            style={[
+              { marginTop: 8 },
+              Platform.OS === "web" ? ({ cursor: "pointer" } as ViewStyle) : null,
+            ]}
+          >
+            <Text style={{ fontSize: 12.5, fontWeight: "600", color: colors.textSecondary }}>
               {t("settings.notifications")}
             </Text>
           </Pressable>

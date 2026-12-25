@@ -45,17 +45,25 @@ export type ApiMedicineRecord = {
   name: string;
   normalized_name: string;
   ingredients?: string[] | null;
+  generic_name?: string | null;
   strength?: string | null;
   formulation?: string | null;
   normalized_dosage_form?: string | null;
   dosage_form_source?: string | null;
+  route_of_administration?: string | null;
+  release_type?: string | null;
   manufacturer?: string | null;
   dosage_administration?: string | null;
+  frequency?: string | null;
+  treatment_duration?: string | null;
+  max_dose?: string | null;
   reported_uses?: string[] | null;
   side_effects?: string[] | null;
   contraindications?: string[] | null;
   interactions?: string[] | null;
   warnings?: string[] | null;
+  pregnancy_breastfeeding_warnings?: string | null;
+  storage_instructions?: string | null;
   prescription_status?: string | null;
   age_restriction?: string | null;
   available_in?: string | null;
@@ -67,6 +75,20 @@ export type ApiMedicineRecord = {
   unverified_substitutes?: string[] | null;
   substitutes_disclaimer?: string | null;
   document_url?: string | null;
+  source_reference?: {
+    document_title?: string;
+    document_type?: string;
+    source_url?: string;
+    archive_url?: string | null;
+    archive_timestamp?: string | null;
+    live_url_status?: number | null;
+    section_pages?: Record<string, number>;
+    page_count?: number;
+    retrieved_at?: string;
+    extraction_status?: string;
+    review_status?: string;
+  } | null;
+  data_quality_flags?: string[] | null;
   bm25_score?: number | null;
 };
 
@@ -133,8 +155,19 @@ export type SourceReference = {
   jurisdiction: string;
   strength?: string | null;
   formulation?: string | null;
+  generic_name?: string | null;
+  route_of_administration?: string | null;
+  release_type?: string | null;
   prescription_status?: string | null;
   document_url?: string | null;
+  source_reference?: {
+    document_title?: string;
+    document_type?: string;
+    source_url?: string;
+    archive_url?: string | null;
+    extraction_status?: string;
+    review_status?: string;
+  } | null;
 };
 
 export type StructuredAnalysis = {
@@ -153,10 +186,17 @@ export type AlternativeComparisonItem = {
   ingredients: string[];
   strength?: string | null;
   dosage_form?: string | null;
+  route_of_administration?: string | null;
+  release_type?: string | null;
   prescription_status?: string | null;
   manufacturer?: string | null;
   same_ingredients?: boolean | null;
   same_strength?: boolean | null;
+  same_dosage_form?: boolean | null;
+  same_route?: boolean | null;
+  same_release_type?: boolean | null;
+  same_prescription_status?: boolean | null;
+  comparison_category?: "same_ingredient_candidate" | "indication_or_listed_reference" | string;
   differences: string[];
   verified_equivalent: boolean;
   pharmacist_confirmation_required: boolean;
@@ -226,6 +266,7 @@ export type PharmacistResponse = {
   detected_language?: string | null;
   response_language?: string;
   triage_level?: "routine" | "caution" | "urgent" | string;
+  triage_review_notice?: string | null;
   red_flags?: string[];
   follow_up_questions?: string[];
   alternatives_comparison?: AlternativeComparisonItem[];
