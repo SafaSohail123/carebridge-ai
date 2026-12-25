@@ -90,6 +90,7 @@ Rules:
 Only cite integer IDs present in retrieved_records."""
 
 JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 
 
 def _normalize_str_list(value: Any) -> list[str]:
@@ -292,8 +293,8 @@ def detect_conflicts_and_gaps(
 
 
 def _extract_json_object(raw_text: str) -> Optional[dict[str, Any]]:
-    """Extract a JSON object from model output, tolerating code fences."""
-    text = raw_text.strip()
+    """Extract a JSON object from model output, tolerating <think> tags and code fences."""
+    text = THINK_BLOCK_RE.sub("", raw_text).strip()
     fence_match = JSON_FENCE_RE.search(text)
     if fence_match:
         text = fence_match.group(1).strip()
@@ -931,7 +932,7 @@ def _execute_rag(
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.1,
-            max_tokens=480,
+            max_tokens=None,
             timeout=65.0,
             retries=1,
         )

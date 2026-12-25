@@ -59,6 +59,7 @@ function ThemedStack() {
           <Stack.Screen name="login" options={{ title: t("menu.signIn") }} />
           <Stack.Screen name="register" options={{ title: t("auth.registerTitle") }} />
           <Stack.Screen name="coming-soon" options={{ title: t("common.comingSoon") }} />
+          <Stack.Screen name="+not-found" options={{ headerShown: false }} />
         </Stack>
       </View>
 

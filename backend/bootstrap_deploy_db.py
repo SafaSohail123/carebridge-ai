@@ -7,6 +7,11 @@ Modes:
       excluding all third-party CSV/XLSX rows, plus `official_documents` and
       `catalog_conflicts_audit` metadata, with a freshly rebuilt FTS5 index.
 
+  --build-authorized-directory <output_db_path> [--public-hospitals-only]
+      Exports factual institutional hospital pointers ONLY (0 scraped
+      third-party/private doctor profile rows). Use `--public-hospitals-only`
+      to restrict to the 19 government/public hospitals (`type = 'public'`).
+
   --ensure-runtime-dbs
       Startup helper for ephemeral cloud filesystems (e.g., Render free tier).
       If `backend/indexes/medicine_catalog.sqlite3` or
@@ -132,6 +137,79 @@ def build_authorized_public_db(output_path: Path, source_path: Path = SOURCE_MED
     }
 
 
+def build_authorized_directory_db(
+    output_path: Path,
+    source_path: Path = HEALTHCARE_DB,
+    public_only: bool = False,
+) -> dict[str, object]:
+    """Create a clean directory DB containing institutional hospital pointers only (0 scraped doctors)."""
+    if not source_path.exists():
+        raise FileNotFoundError(f"Source healthcare directory not found: {source_path}")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.exists():
+        output_path.unlink()
+
+    src = sqlite3.connect(str(source_path))
+    dst = sqlite3.connect(str(output_path))
+    try:
+        for table_name in ("hospitals", "doctors"):
+            row = src.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                (table_name,),
+            ).fetchone()
+            if not row or not row[0]:
+                raise RuntimeError(f"Source directory is missing '{table_name}' table schema.")
+            dst.execute(row[0])
+
+        for (idx_sql,) in src.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name IN ('hospitals', 'doctors') AND sql IS NOT NULL"
+        ).fetchall():
+            dst.execute(idx_sql)
+
+        fts_row = src.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='doctors_fts'"
+        ).fetchone()
+        if fts_row and fts_row[0]:
+            dst.execute(fts_row[0])
+
+        hosp_cols = [r[1] for r in src.execute("PRAGMA table_info(hospitals)").fetchall()]
+        col_list = ", ".join(hosp_cols)
+        placeholders = ", ".join("?" for _ in hosp_cols)
+        if public_only:
+            hosp_rows = src.execute(
+                f"SELECT {col_list} FROM hospitals WHERE lower(type) = 'public' ORDER BY id"
+            ).fetchall()
+        else:
+            hosp_rows = src.execute(
+                f"SELECT {col_list} FROM hospitals ORDER BY id"
+            ).fetchall()
+        dst.executemany(f"INSERT INTO hospitals ({col_list}) VALUES ({placeholders})", hosp_rows)
+        dst.commit()
+
+        dst.execute("VACUUM;")
+        dst.commit()
+
+        total_hospitals = int(dst.execute("SELECT COUNT(*) FROM hospitals").fetchone()[0])
+        by_type = dict(
+            dst.execute("SELECT type, COUNT(*) FROM hospitals GROUP BY type").fetchall()
+        )
+        total_doctors = int(dst.execute("SELECT COUNT(*) FROM doctors").fetchone()[0])
+    finally:
+        src.close()
+        dst.close()
+
+    size_mb = output_path.stat().st_size / (1024 * 1024)
+    return {
+        "output_path": str(output_path),
+        "public_only": public_only,
+        "total_hospitals": total_hospitals,
+        "by_type": by_type,
+        "total_doctors": total_doctors,
+        "size_mb": round(size_mb, 3),
+    }
+
+
 def _download_gz_db(repo_id: str, filename: str, dest: Path, token: str | None) -> bool:
     from huggingface_hub import hf_hub_download
 
@@ -196,6 +274,16 @@ def main() -> None:
         help="Export only official_drap + drap_formulary_reference rows into a clean SQLite FTS5 DB.",
     )
     parser.add_argument(
+        "--build-authorized-directory",
+        metavar="OUTPUT_PATH",
+        help="Export factual institutional hospital pointers only (0 scraped doctor rows).",
+    )
+    parser.add_argument(
+        "--public-hospitals-only",
+        action="store_true",
+        help="With --build-authorized-directory, keep only public government hospitals (type = 'public').",
+    )
+    parser.add_argument(
         "--ensure-runtime-dbs",
         action="store_true",
         help="Download missing read-only SQLite DBs from CATALOG_HF_REPO on cloud startup.",
@@ -206,6 +294,16 @@ def main() -> None:
         import json
 
         result = build_authorized_public_db(Path(args.build_authorized_public))
+        print(json.dumps(result, indent=2))
+        return
+
+    if args.build_authorized_directory:
+        import json
+
+        result = build_authorized_directory_db(
+            Path(args.build_authorized_directory),
+            public_only=args.public_hospitals_only,
+        )
         print(json.dumps(result, indent=2))
         return
 

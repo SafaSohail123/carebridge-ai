@@ -187,3 +187,50 @@ def test_check_model_health_keeps_localhost_404_as_unreachable() -> None:
             force_refresh=True,
         )
     assert result["status"] == "unreachable"
+
+
+def test_validate_llm_payload_strips_qwen3_think_blocks() -> None:
+    import rag_service
+
+    raw = (
+        "<think>Checking internal note {not_json: 123} against Panadol 500mg.</think>\n"
+        '{"summary":"Panadol 500mg contains paracetamol.","matched_record_ids":[42],'
+        '"key_information":["Listed strength: 500mg."],'
+        '"safety_warnings":["Consult a pharmacist."],'
+        '"missing_information":["Official dosage not provided."],'
+        '"recommended_next_steps":["Confirm with a pharmacist."]}'
+    )
+    validated = rag_service.validate_llm_payload(
+        raw,
+        [{"id": 42, "name": "Panadol", "strength": "500mg", "ingredients": ["paracetamol"]}],
+    )
+    assert validated is not None
+    assert validated["matched_record_ids"] == [42]
+    assert "paracetamol" in validated["summary"].lower()
+    assert "<think>" not in validated["summary"]
+
+
+def test_build_authorized_directory_db_excludes_scraped_doctors(tmp_path: Path) -> None:
+    all_out = tmp_path / "dir_all.sqlite3"
+    res_all = bootstrap_deploy_db.build_authorized_directory_db(all_out, public_only=False)
+    assert res_all["total_hospitals"] == 49
+    assert res_all["total_doctors"] == 0
+
+    pub_out = tmp_path / "dir_public.sqlite3"
+    res_pub = bootstrap_deploy_db.build_authorized_directory_db(pub_out, public_only=True)
+    assert res_pub["total_hospitals"] == 19
+    assert res_pub["total_doctors"] == 0
+    assert list(res_pub["by_type"].keys()) == ["public"]
+
+
+def test_cloudflare_verifier_imports_and_checks_creds(monkeypatch) -> None:
+    import test_cloudflare_inference
+
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    base_url, api_key = test_cloudflare_inference._resolve_credentials()
+    assert base_url == ""
+    assert api_key == ""
+

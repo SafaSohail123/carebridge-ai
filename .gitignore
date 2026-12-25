@@ -57,6 +57,7 @@ dist/
 web-build/
 build/
 deploy/
+.vercel
 
 # Design references & local editor settings
 references/

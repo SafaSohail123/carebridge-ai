@@ -35,6 +35,7 @@ const ROUTES = [
   "terms",
   "login",
   "register",
+  "coming-soon",
 ];
 
 const FORBIDDEN_EXTS = new Set([
@@ -62,7 +63,7 @@ const SECRET_PATTERNS = [
 const SPACE_README = `---
 title: CareBridge AI
 emoji: 🩺
-colorFrom: teal
+colorFrom: green
 colorTo: blue
 sdk: static
 app_file: index.html
@@ -75,6 +76,37 @@ Educational healthcare guidance, verified Pakistani hospital/doctor/pharmacy dir
 
 > **Educational Notice:** CareBridge does not diagnose diseases, prescribe medicines, or replace licensed doctors and pharmacists.
 `;
+
+// Synchronous, zero-logging pre-boot path normalizer for Hugging Face Static Spaces.
+// Preserves window.location.search (e.g. private Space signed params) and hash verbatim.
+const ROUTE_NORMALIZER_SCRIPT = `<script id="cb-hf-route-fix">
+(function () {
+  try {
+    var known = ${JSON.stringify(ROUTES)};
+    var path = window.location.pathname || "/";
+    var stripped = path.replace(/\\/index\\.html$/i, "").replace(/\\/+$/, "");
+    var target = "/";
+    if (stripped && stripped !== "/") {
+      var parts = stripped.split("/").filter(Boolean);
+      var last = parts[parts.length - 1];
+      if (known.indexOf(last) !== -1) {
+        target = "/" + last;
+      }
+    }
+    if (path !== target) {
+      window.history.replaceState(null, "", target + window.location.search + window.location.hash);
+    }
+  } catch (e) {}
+})();
+</script>`;
+
+function patchIndexHtml(rawHtml) {
+  let html = rawHtml.replace(/<title>frontend<\/title>/i, "<title>CareBridge AI</title>");
+  if (!html.includes('id="cb-hf-route-fix"')) {
+    html = html.replace("</head>", `${ROUTE_NORMALIZER_SCRIPT}\n</head>`);
+  }
+  return html;
+}
 
 function copyDirRecursive(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
@@ -122,13 +154,17 @@ function main() {
     fs.unlinkSync(redirectsPath);
   }
 
+  // Normalize index.html title & inject safe pre-boot HF Static route normalizer
+  const rawIndexHtml = fs.readFileSync(path.join(OUT_DIR, "index.html"), "utf8");
+  const patchedIndexHtml = patchIndexHtml(rawIndexHtml);
+  fs.writeFileSync(path.join(OUT_DIR, "index.html"), patchedIndexHtml, "utf8");
+
   // Create SPA deep-link fallbacks for HF Static Space hosting
-  const indexHtml = fs.readFileSync(path.join(OUT_DIR, "index.html"));
-  fs.writeFileSync(path.join(OUT_DIR, "404.html"), indexHtml);
+  fs.writeFileSync(path.join(OUT_DIR, "404.html"), patchedIndexHtml, "utf8");
   for (const route of ROUTES) {
     const routeDir = path.join(OUT_DIR, route);
     fs.mkdirSync(routeDir, { recursive: true });
-    fs.writeFileSync(path.join(routeDir, "index.html"), indexHtml);
+    fs.writeFileSync(path.join(routeDir, "index.html"), patchedIndexHtml, "utf8");
   }
 
   // Safety audit: forbid private files & accidental secret strings

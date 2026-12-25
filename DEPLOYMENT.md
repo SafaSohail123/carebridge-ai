@@ -1,120 +1,145 @@
-# CareBridge Deployment Guide (Free, Non-Docker HTTPS)
+# CareBridge Deployment Guide (Free, Private, Non-Docker HTTPS)
 
-## Recommended Architecture
+## Selected Architecture
 
-| Layer | Service | Cost | Why |
-|---|---|---|---|
-| **Frontend (HTTPS)** | Hugging Face Static Space (`Safa05/carebridge-ai`) | **$0** | Reuses your existing Space; serves `frontend/dist` (~10 MB) with SPA route fallbacks (`404.html` + 21 route `index.html` files). |
-| **Backend API (HTTPS)** | Render Free Native Python Web Service (`render.yaml`) | **$0** | No Docker required; native Python 3.11 + FastAPI + Uvicorn + SQLite FTS5 RAG + server-side `validate_llm_payload()` grounding validation + rate limiting. |
-| **AI Inference (Qwen)** | Cloudflare Workers AI (`10,000 Neurons/day` free) **or** Groq Free Tier (OpenAI-compatible) | **$0** | No credit card required, no laptop needed, keeps `LLM_API_KEY` strictly server-side. Lowest-cost paid Qwen fallback: OpenRouter (`qwen/qwen3.7-flash`, `$0.03/$0.13` per 1M tokens). |
-
----
-
-## Verified Provider Audit (Why We Switched Away From HF Inference Router)
-
-Live checks performed against Hugging Face's API confirmed:
-- Free Hugging Face accounts currently include **`$0.00` monthly inference credits** (requests return HTTP `402` without prepaid credits or PRO `$9/mo`).
-- `Qwen/Qwen2.5-7B-Instruct`, `Qwen/Qwen2.5-3B-Instruct`, and `Qwen/Qwen2.5-1.5B-Instruct` currently have **`0` deployed inference providers** on HF Inference Router (`inferenceProviderMapping: []`).
-- Verified `$0` no-card OpenAI-compatible alternatives:
-  1. **Cloudflare Workers AI** — `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1`, `10,000 Neurons/day` free (resets `00:00 UTC`), Qwen models (e.g., `@cf/qwen/qwen2.5-7b-chat` / `@cf/qwen/qwen3.8-27b`).
-  2. **Groq** — `https://api.groq.com/openai/v1`, free tier (no card), fast LPU inference, verify active Qwen model ID (e.g., `qwen/qwen3.8-27b`) and current RPM/RPD caps in Groq Console.
-  3. **OpenRouter (Lowest-Cost Paid Qwen)** — `https://openrouter.ai/api/v1`, `qwen/qwen3.7-flash` at `$0.030/1M` input and `$0.130/1M` output tokens (no free Qwen models currently listed).
+| Layer | Service | Visibility | Cost | Why |
+|---|---|---|---|---|
+| **Source Code** | GitHub Repository | **Private** | **\$0** | Source code only — zero DBs, private datasets, `.env`, or tokens. |
+| **Frontend (HTTPS)** | Hugging Face Static Space (`Safa05/carebridge-ai`) | **Private** | **\$0** | Serves `frontend/dist` (~10 MB) with SPA route fallbacks (`404.html` + 21 route `index.html` files). |
+| **Catalog Storage** | Hugging Face Dataset (`Safa05/carebridge-catalog-data`) | **Private** | **\$0** | Stores read-only gzipped `medicine_catalog_public.sqlite3.gz` (1,962 records) + `healthcare_directory_public.sqlite3.gz` (institutional pointers only, 0 scraped doctors). |
+| **Backend API (HTTPS)** | Render Free Native Python Web Service (`render.yaml`) | Private repo deploy | **\$0** | No Docker; Python 3.11 + FastAPI + Uvicorn + SQLite FTS5 RAG + `validate_llm_payload()` grounding + rate limiting. |
+| **AI Inference (Qwen)** | **Cloudflare Workers AI** (`10,000 Neurons/day` free) | Server-side only | **\$0** | No credit card required; keeps `LLM_API_KEY` strictly server-side. Local `Qwen2.5-1.5B` Atomic Chat remains unchanged for laptop dev. |
 
 ---
 
-## Empirical Laptop Browser Test: `onnx-community/Qwen2.5-1.5B-Instruct` (Transformers.js)
+## Verified Official Cloudflare Workers AI Qwen Models
 
-Tested directly in the browser on this laptop (`Intel Core i7-1195G7`, `8 GB RAM`, `~835 MB` free RAM, Intel `gen-12lp` WebGPU):
-- **Capabilities detected:** `hasNavigatorGpu: true`, `hasShaderF16: true`, `maxBufferSize: 2147483648` (2 GB), `deviceMemoryGB: 8`, `hardwareConcurrency: 8`, `crossOriginIsolated: false`, `sharedArrayBufferAvailable: false`.
-- **Selected config:** `device: "webgpu"`, `dtype: "q4f16"` (`onnx/model_q4f16.onnx` = **`1,165.3 MB`**).
-- **Measured result:** **`TIMEOUT` at `+90.22s`** — downloaded only **`173.5 / 1,165.3 MB` (`15%`)** (~`1.96 MB/s` effective download speed).
-- **Verdict — Unsuitable for public CareBridge deployment:**
-  - At ~1.96 MB/s, downloading weights alone takes **~10 minutes** on a typical broadband connection (and much longer/unusable on mobile data in Pakistan).
-  - Requires **1.5–2.0 GB VRAM** (WebGPU) or **1.8–2.5 GB RAM** (WASM CPU), risking tab crashes on 4–8 GB laptops and phones.
-  - HF Static Spaces do not permit custom `COOP`/`COEP` headers, so `SharedArrayBuffer` / multi-threaded WASM fallback is unavailable.
-  - Keeping inference server-side on FastAPI preserves **mandatory `validate_llm_payload()` grounding validation** before displaying any clinical output.
+Checked against `developers.cloudflare.com/workers-ai/models/`:
 
----
-
-## Separate Restricted Access Tokens (Principle of Least Privilege)
-
-Never reuse a single broad token across services:
-
-| Token | Where Stored | Scope | Purpose |
-|---|---|---|---|
-| **`HF_SPACE_TOKEN`** | Local laptop only (never Render/GitHub) | HF fine-grained: **Write** to `Safa05/carebridge-ai` ONLY | Upload static `deploy/hf-static/` build |
-| **`HF_DATASET_TOKEN`** | Render env var (`sync: false`) | HF fine-grained: **Read** to `Safa05/carebridge-catalog-data` ONLY | Download read-only `.sqlite3.gz` files on Render boot |
-| **`LLM_API_KEY`** | Render env var (`sync: false`) | Provider-scoped inference key ONLY (Cloudflare Workers AI / Groq / OpenRouter) | Server-side Qwen chat completions |
-| **`CAREBRIDGE_API_KEY`** *(optional)* | Render env var (`sync: false`) | Random secret string | Optional `X-API-Key` guard for `POST /pharmacist` and `POST /prescription/review` (never embed in public static browser JS) |
-
----
-
-## API Security & Rate Limiting
-
-`backend/main.py` enforces built-in protections with zero extra dependencies:
-- **Per-IP sliding-window rate limiting** (reads first IP from `X-Forwarded-For` behind Render; returns HTTP `429` + `Retry-After`):
-  - General routes: `RATE_LIMIT_PER_MIN=120`
-  - `POST /pharmacist`: `PHARMACIST_RATE_LIMIT_PER_MIN=20`
-  - `POST /prescription/review`: `PRESCRIPTION_RATE_LIMIT_PER_MIN=10`
-- **Optional API key guard** (`CAREBRIDGE_API_KEY`, verified via constant-time `hmac.compare_digest` on `X-API-Key`).
-- **Health/preflight exemptions:** `GET /`, `GET /health`, and `OPTIONS` preflight bypass rate limiting and API-key checks.
-- **Security headers** on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
-- **Strict CORS allowlist:** configured via `CORS_ORIGINS` (never `*`).
-
----
-
-## Data Redistribution Rights Audit
-
-| Dataset | Scope | Current Status & Guidance |
+| Model ID | Status | Notes |
 |---|---|---|
-| `medicine_catalog_public.sqlite3` | **1,962 records** (`70` DRAP SmPC incl. `53` extracted PDFs + `1,892` DRAP formulary references; `1.617 MB`) | **No explicit SPDX/CC open-data license** on DRAP filings or the formulary CSV. Suitable as factual, non-commercial academic reference with attribution/links; obtain formal permission before commercial redistribution. |
-| `medicine_catalog.sqlite3` | **250,277 records** (`249 MB`) | **Keep LOCAL ONLY.** Contains third-party dataset rows; do not upload to GitHub or public Spaces. |
-| `healthcare_directory.sqlite3` | **49 hospitals, 4,842 doctors** (`7.3 MB`) | Compiled from public official hospital sites & provincial registries with zero embedded copyrighted photos and direct links back to official profiles. Private hospital websites often restrict bulk scraping/commercial republication in their Terms of Use — keep private/non-commercial for academic demo and seek written consent (or use official government registry APIs only) before public commercial redistribution. |
+| **`@cf/qwen/qwen3-30b-a3b-fp8`** *(Recommended)* | Verified | MoE FP8 (`4,625 Neurons / 1M input tokens`). Very efficient on the `10,000 Neurons/day` free allowance (hundreds of short grounded RAG calls per day before reset at `00:00 UTC`). |
+| `@cf/qwen/qwen3.8-27b` *(Alternative)* | Verified | Dense 27B multimodal/instruct model (`262K` context). Uses more Neurons per call than `qwen3-30b-a3b-fp8`. |
+| `@cf/qwen/qwen2.5-coder-32b-instruct` | Verified | Code-specialized (not recommended for clinical pharmacist Q&A). |
+| `@cf/qwen/qwq-32b` | Deprecated | Do not use. |
+
+> **Correction:** `@cf/qwen/qwen2.5-7b-chat` is **not** in Cloudflare's official Workers AI catalog and has been replaced with **`@cf/qwen/qwen3-30b-a3b-fp8`**.
+
+### Qwen3 Compatibility (`<think>` Tags & Headroom)
+- `backend/rag_service.py` strips `<think>...</think>` blocks inside `_extract_json_object()` **before** parsing JSON, leaving `validate_llm_payload()` clinical grounding checks fully intact.
+- `backend/llm_client.py` reads optional `LLM_MAX_TOKENS` (default **`480`** locally for Atomic Chat; set to **`1024`** on Render for Qwen3 headroom).
+- When `LLM_BASE_URL` / `LLM_MODEL_ID` are unset locally, CareBridge continues using `http://localhost:1337/v1` and `Qwen/qwen2_5-1_5b-instruct-q4_k_m` unchanged.
 
 ---
 
-## Individual Setup Guides
+## Empirical Browser Test Verdict (Why We Do Not Use Browser Inference)
 
-### Part A — Hugging Face Setup
-1. **Confirm Space (`Safa05/carebridge-ai`):** Ensure it uses the **Static** SDK (already staged in `deploy/hf-static/README.md`).
-2. **Create a Private Dataset Repo:** e.g. `Safa05/carebridge-catalog-data` (visibility: **Private**).
-   - After approval, upload gzipped read-only files:
-     - `medicine_catalog_public.sqlite3.gz` (1,962-record subset)
-     - `healthcare_directory.sqlite3.gz` (if approved for academic demo hosting)
-3. **Create Two Separate Fine-Grained Tokens** at `https://huggingface.co/settings/tokens`:
-   - `carebridge-space-upload`: **Write** access to `Safa05/carebridge-ai` only (keep local).
-   - `carebridge-render-dataset-read`: **Read** access to `Safa05/carebridge-catalog-data` only (paste into Render as `HF_DATASET_TOKEN`).
+Tested `onnx-community/Qwen2.5-1.5B-Instruct` via `@huggingface/transformers@3` in Chrome on this laptop (`8 GB RAM`, Intel `gen-12lp` WebGPU with `shader-f16`, `crossOriginIsolated: false`):
+- Selected `onnx/model_q4f16.onnx` (`1,165.3 MB`).
+- **Result: `TIMEOUT` at `+90.22s`** — downloaded only **`173.5 / 1,165.3 MB` (`15%`, ~`1.96 MB/s`)**.
+- At that rate, first-load download takes ~10 minutes before allocating 1.5–2.0 GB VRAM/RAM. Server-side Cloudflare Workers AI avoids that download and guarantees `validate_llm_payload()` runs before output reaches the user.
 
-### Part B — GitHub Setup
-1. Create a **new empty repository** on GitHub (Private recommended while finalizing academic permissions).
-2. Verify `.gitignore` excludes `backend/private-data/`, `backend/indexes/*.sqlite3*`, `deploy/`, `frontend/dist/`, `references/`, `backup/`, `.env`, `node_modules/`, and `backend/venv/`.
-3. After approval, add the remote and push only the clean baseline/deployment commits (`git remote add origin <repo-url>` and `git push -u origin main`).
+---
 
-### Part C — Render Setup (Free Native Python, No Docker)
-1. In Render (`https://render.com`), choose **New → Blueprint** and select your GitHub repo (`render.yaml` is ready), or **New → Web Service** with:
-   - **Root Directory:** `backend`
-   - **Runtime:** Python `3.11.9`
-   - **Build Command:** `pip install -r requirements-deploy.txt`
-   - **Start Command:** `python bootstrap_deploy_db.py --ensure-runtime-dbs && uvicorn main:app --host 0.0.0.0 --port $PORT`
-   - **Health Check Path:** `/health`
-   - **Plan:** Free
-2. Fill the `sync: false` environment variables in Render Dashboard (`LLM_BASE_URL`, `LLM_MODEL_ID`, `LLM_API_KEY`, `HF_DATASET_TOKEN`, `CATALOG_HF_REPO`).
-3. Verify `https://<your-service>.onrender.com/health` returns `"status": "ok"` and `"model.status"` is `"connected"` or `"configured"` (Cloudflare Workers AI).
-4. Test `POST /pharmacist` with a synthetic query (e.g., `Panadol 500mg`) to confirm grounded JSON + server-side validation.
+## Pre-Deployment Live Synthetic Inference Test
 
-### Part D — Build & Stage Frontend for HF Static Space
+Before uploading anything or deploying to Render, verify your real Cloudflare account and model ID locally using synthetic input only:
+
+```powershell
+cd C:\Users\HP\CareBridge\backend
+$env:CLOUDFLARE_ACCOUNT_ID = "<your-account-id>"
+$env:CLOUDFLARE_API_TOKEN  = "<your-workers-ai-token>"
+.\venv\Scripts\python.exe test_cloudflare_inference.py
+```
+
+This tests:
+1. Direct chat completion probe against Cloudflare's OpenAI-compatible `/ai/v1/chat/completions` endpoint.
+2. Full CareBridge RAG + `validate_llm_payload()` pipeline against the **1,962-record** `medicine_catalog_public.sqlite3` (never touches the local 250,277-record database).
+
+---
+
+## Separate Restricted Access Tokens (Least Privilege)
+
+| Token | Stored Where | Scope |
+|---|---|---|
+| **`LLM_API_KEY`** | Render env var (`sync: false`) | Cloudflare API Token: **Workers AI** permission ONLY (scoped to your account) |
+| **`HF_DATASET_TOKEN`** | Render env var (`sync: false`) | HF fine-grained: **Read** to private `Safa05/carebridge-catalog-data` ONLY |
+| **`HF_SPACE_TOKEN`** | Local laptop only (never Render/GitHub) | HF fine-grained: **Write** to private `Safa05/carebridge-ai` ONLY |
+| **`CAREBRIDGE_API_KEY`** *(optional)* | Render env var (`sync: false`) | Optional `X-API-Key` guard for `POST /pharmacist` and `POST /prescription/review` (never embed in public static browser JS) |
+
+---
+
+## Data Redistribution & Authorization Policy
+
+| File | Records | Hosting Policy |
+|---|---|---|
+| `medicine_catalog_public.sqlite3` | **1,962** (`70` DRAP SmPC incl. `53` extracted PDFs + `1,892` DRAP formulary refs; `1.617 MB`) | **Private HF Dataset only** (non-commercial academic reference; no explicit SPDX/CC license published by DRAP). |
+| `medicine_catalog.sqlite3` | **250,277** (`249 MB`) | **STRICTLY LOCAL** (contains third-party CSV/XLSX rows; never upload). |
+| `healthcare_directory_public.sqlite3` | **49** institutional hospital pointers (or **19** public government hospitals via `--public-hospitals-only`), **0 scraped private doctor rows** | Built by `bootstrap_deploy_db.py --build-authorized-directory`. Avoids hosting scraped private-hospital doctor rosters externally. Frontend cleanly shows `"View Official Hospital Website"`. |
+| `healthcare_directory.sqlite3` | **49** hospitals, **4,842** scraped doctor profiles (`7.3 MB`) | **Keep LOCAL** unless written consent is obtained from private hospitals. |
+
+---
+
+## API Security & Rate Limiting (`backend/main.py`)
+- Per-IP sliding-window rate limiting (`X-Forwarded-For` aware, HTTP `429` + `Retry-After`): `RATE_LIMIT_PER_MIN=120`, `PHARMACIST_RATE_LIMIT_PER_MIN=20`, `PRESCRIPTION_RATE_LIMIT_PER_MIN=10`.
+- Optional `CAREBRIDGE_API_KEY` (`X-API-Key` header, constant-time `hmac.compare_digest`).
+- `GET /`, `GET /health`, and `OPTIONS` preflight bypass rate limiting and API-key checks.
+- Security headers on all responses: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
+- Strict `CORS_ORIGINS` allowlist (never `*`).
+
+---
+
+## Step-by-Step Account & Token Setup (Do Not Upload Until Approved)
+
+### 1. Cloudflare Workers AI (\$0 Free, No Credit Card)
+1. Sign up / log in at `https://dash.cloudflare.com`.
+2. Open **AI → Workers AI** from the left sidebar (activates the free `10,000 Neurons/day` tier).
+3. Copy your **Account ID** (from the right sidebar on your dashboard/Workers AI page).
+4. Go to **My Profile → API Tokens → Create Token → Create Custom Token**:
+   - Name: `carebridge-workers-ai`
+   - Permissions: **Account → Workers AI → Read** (and **Edit** if prompted by Cloudflare for REST calls; no other permissions).
+   - Account Resources: Include → your account only.
+5. Copy the generated token immediately (shown once). Never commit or paste it in Git/frontend code.
+6. Run `test_cloudflare_inference.py` locally (command above) to confirm genuine Qwen3 inference before deployment.
+
+### 2. GitHub (Private Repository)
+1. Log in at `https://github.com` → **New repository** → name `carebridge` → set visibility to **Private** (leave empty, no README/gitignore).
+2. Confirm `.gitignore` excludes `backend/private-data/`, `backend/indexes/*.sqlite3*`, `deploy/`, `frontend/dist/`, `references/`, `backup/`, `.env`, `node_modules/`, and `backend/venv/`.
+3. Push only after your explicit approval (`git remote add origin <url>` and `git push -u origin main`).
+
+### 3. Hugging Face (Private Space + Private Dataset + 2 Separate Tokens)
+1. Open `https://huggingface.co/spaces/Safa05/carebridge-ai/settings` → verify SDK is **Static** and Visibility is **Private**.
+2. Create a **Private** Dataset repository at `https://huggingface.co/new-dataset`: e.g. `Safa05/carebridge-catalog-data`, Visibility: **Private**.
+3. Go to `https://huggingface.co/settings/tokens` → create **two separate Fine-grained tokens**:
+   - `carebridge-dataset-read`: **Read access to contents of selected repos** → select `Safa05/carebridge-catalog-data` ONLY → paste into Render as `HF_DATASET_TOKEN`.
+   - `carebridge-space-write`: **Write access to contents of selected repos** → select `Safa05/carebridge-ai` ONLY → keep strictly local for uploading `deploy/hf-static/`.
+
+### 4. Render (Free Native Python Web Service, No Docker)
+1. Sign up / log in at `https://render.com` using GitHub (Free plan, no credit card needed for free web services).
+2. After pushing the private GitHub repo and uploading the gzipped DBs to `Safa05/carebridge-catalog-data`, choose **New → Blueprint** and select your private `carebridge` repo (`render.yaml` is pre-configured).
+3. Enter the `sync: false` environment variables in Render Dashboard:
+   - `LLM_BASE_URL` = `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1`
+   - `LLM_API_KEY` = your Cloudflare Workers AI token
+   - `HF_DATASET_TOKEN` = your `carebridge-dataset-read` token
+   - `CATALOG_HF_REPO` = `Safa05/carebridge-catalog-data`
+   - (`LLM_MODEL_ID=@cf/qwen/qwen3-30b-a3b-fp8`, `LLM_MAX_TOKENS=1024`, `MED_DB_FILENAME`, `DIR_DB_FILENAME`, rate limits, and `CORS_ORIGINS` are pre-filled by `render.yaml`.)
+4. Verify `https://<your-service>.onrender.com/health` returns `"status": "ok"` and `"model": {"status": "configured"}`.
+
+### 5. Build & Stage Frontend (After Render URL Is Live & Approved)
 ```powershell
 cd C:\Users\HP\CareBridge\frontend
 $env:EXPO_PUBLIC_API_URL = "https://<your-service>.onrender.com"
 npm run build:web
 npm run prepare:hf-static
 ```
-After approval, upload the contents of `C:\Users\HP\CareBridge\deploy\hf-static\` to `Safa05/carebridge-ai` using `HF_SPACE_TOKEN`.
+Then upload `C:\Users\HP\CareBridge\deploy\hf-static\` to private Space `Safa05/carebridge-ai`.
 
----
-
-## Known Free-Tier Limitations
-- **Render Free Sleep:** Spins down after 15 minutes idle; first request after idle takes ~30–60s to wake.
-- **Render Ephemeral Disk:** `bootstrap_deploy_db.py --ensure-runtime-dbs` re-downloads read-only SQLite DBs automatically on boot.
-- **Tesseract OCR:** Not installed natively on Render Python free tier; image prescriptions prompt honest manual entry while `.txt` and embedded-text `.pdf` work via `pypdf`.
-- **Provider Quotas:** If daily free AI quotas (e.g. 10,000 Cloudflare Neurons/day or Groq daily limit) are exhausted, CareBridge falls back cleanly to deterministic, grounded reference responses without inventing clinical claims.
+### 6. Alternative Free Frontend: Vercel (from Private GitHub Repo)
+1. In Vercel (`https://vercel.com`), click **Add New → Project** and import your private `carebridge` GitHub repository.
+2. Set **Root Directory** to `frontend`. Vercel automatically reads `frontend/vercel.json`:
+   - `buildCommand`: `npm run build:web`
+   - `outputDirectory`: `dist`
+   - SPA fallback rewrite excludes `/_expo/`, `/assets/`, and `/favicon.ico` so deep links refresh cleanly.
+   - Immutable caching on `/_expo/static/(.*)` plus security headers (`nosniff`, `SAMEORIGIN`, `strict-origin-when-cross-origin`).
+3. Optional Environment Variable: set `EXPO_PUBLIC_API_URL` in **Project Settings → Environment Variables** to your live HTTPS backend URL (never put server API keys or HF tokens in `EXPO_PUBLIC_*` variables).
+4. Remember to add your assigned `https://<your-project>.vercel.app` origin to the backend `CORS_ORIGINS` allowlist.

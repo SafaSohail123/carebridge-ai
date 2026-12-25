@@ -206,7 +206,7 @@ def chat_completion(
     messages: list[dict[str, str]],
     *,
     temperature: float = 0.1,
-    max_tokens: int = 480,
+    max_tokens: Optional[int] = None,
     timeout: float = 65.0,
     retries: int = 1,
     base_url: Optional[str] = None,
@@ -215,8 +215,9 @@ def chat_completion(
 ) -> dict[str, Any]:
     """Send a chat completion request to Atomic Chat or OpenAI-compatible router API.
 
-    Optimized for 8 GB RAM CPU inference locally and serverless OpenAI-compatible
-    providers (e.g., https://router.huggingface.co/v1) in cloud deployment.
+    Optimized for 8 GB RAM CPU inference locally (default max_tokens=480) and
+    serverless OpenAI-compatible providers (e.g., Cloudflare Workers AI with
+    LLM_MAX_TOKENS=1024 for Qwen3 models) in cloud deployment.
     """
     target_url = (
         base_url
@@ -232,11 +233,20 @@ def chat_completion(
     )
     headers = _auth_headers(api_key)
 
+    effective_max_tokens = max_tokens
+    if effective_max_tokens is None:
+        raw_max = os.getenv("LLM_MAX_TOKENS", "").strip()
+        try:
+            parsed_max = int(raw_max) if raw_max else 0
+        except ValueError:
+            parsed_max = 0
+        effective_max_tokens = parsed_max if parsed_max > 0 else 480
+
     request_body = {
         "model": target_model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": max_tokens,
+        "max_tokens": effective_max_tokens,
     }
 
     client = _get_shared_client()

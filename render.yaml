@@ -11,22 +11,18 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
-      # Set LLM_BASE_URL, LLM_MODEL_ID, and LLM_API_KEY in the Render dashboard
-      # for your chosen OpenAI-compatible provider:
-      #   Cloudflare Workers AI ($0 free 10,000 Neurons/day, no card):
-      #     LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
-      #     LLM_MODEL_ID=@cf/qwen/qwen2.5-7b-chat  (or @cf/qwen/qwen3.8-27b)
-      #   Groq ($0 free tier, no card):
-      #     LLM_BASE_URL=https://api.groq.com/openai/v1
-      #     LLM_MODEL_ID=qwen/qwen3.8-27b  (confirm active model in Groq Console)
-      #   OpenRouter (lowest-cost paid Qwen fallback):
-      #     LLM_BASE_URL=https://openrouter.ai/api/v1
-      #     LLM_MODEL_ID=qwen/qwen3.7-flash  ($0.03/$0.13 per 1M tokens)
+      # Cloudflare Workers AI Free Tier (10,000 Neurons/day, resets 00:00 UTC, no card):
+      #   LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
+      #   Primary model: @cf/qwen/qwen3-30b-a3b-fp8 (MoE FP8, 4,625 Neurons/1M input tokens)
+      #   Alternate:     @cf/qwen/qwen3.8-27b
       - key: LLM_BASE_URL
         sync: false
       - key: LLM_MODEL_ID
-        sync: false
-      # Separate restricted token #1: LLM inference ONLY (never reuse HF Space/Dataset token)
+        value: "@cf/qwen/qwen3-30b-a3b-fp8"
+      - key: LLM_MAX_TOKENS
+        value: "1024"
+      # Separate restricted token #1: Cloudflare Workers AI inference ONLY
+      # (never reuse HF Space/Dataset token)
       - key: LLM_API_KEY
         sync: false
       # Separate restricted token #2: Read-only Hugging Face fine-grained token scoped
@@ -35,11 +31,12 @@ services:
         sync: false
       - key: CATALOG_HF_REPO
         sync: false
-      # Authorized public subset ONLY (1,962 records). Keep the 250,277-record DB local.
+      # Authorized public subset ONLY (1,962 medicine records). Keep the 250,277-record DB local.
       - key: MED_DB_FILENAME
         value: medicine_catalog_public.sqlite3.gz
+      # Institutional hospital pointers ONLY (0 scraped private doctor profile rows).
       - key: DIR_DB_FILENAME
-        value: healthcare_directory.sqlite3.gz
+        value: healthcare_directory_public.sqlite3.gz
       # API access controls & per-IP sliding-window rate limiting
       - key: RATE_LIMIT_ENABLED
         value: "true"
