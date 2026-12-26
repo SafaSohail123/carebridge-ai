@@ -11,30 +11,22 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
-      # Cloudflare Workers AI Free Tier (10,000 Neurons/day, resets 00:00 UTC, no card):
-      #   LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
-      #   Primary model: @cf/qwen/qwen3-30b-a3b-fp8 (MoE FP8, 4,625 Neurons/1M input tokens)
-      #   Alternate:     @cf/qwen/qwen3.8-27b
-      - key: LLM_BASE_URL
+      # Optional non-clinical Gemini platform & demo assistant (backend-only — NEVER expose in frontend!)
+      # Verified live: GET /models HTTP 200, clinical firewall PASS, generation PASS (1,470 ms).
+      - key: GEMINI_API_KEY
         sync: false
-      - key: LLM_MODEL_ID
-        value: "@cf/qwen/qwen3-30b-a3b-fp8"
-      - key: LLM_MAX_TOKENS
-        value: "1024"
-      # Separate restricted token #1: Cloudflare Workers AI inference ONLY
-      # (never reuse HF Space/Dataset token)
-      - key: LLM_API_KEY
-        sync: false
-      # Separate restricted token #2: Read-only Hugging Face fine-grained token scoped
-      # strictly to the private CATALOG_HF_REPO dataset repository.
-      - key: HF_DATASET_TOKEN
+      - key: GEMINI_MODEL_ID
+        value: gemini-flash-lite-latest
+      # Fine-grained read-only Hugging Face token scoped strictly to private CATALOG_HF_REPO.
+      # bootstrap_deploy_db.py accepts HF_DATASET_TOKEN or HF_TOKEN.
+      - key: HF_TOKEN
         sync: false
       - key: CATALOG_HF_REPO
         sync: false
       # Authorized public subset ONLY (1,962 medicine records). Keep the 250,277-record DB local.
       - key: MED_DB_FILENAME
         value: medicine_catalog_public.sqlite3.gz
-      # Institutional hospital pointers ONLY (0 scraped private doctor profile rows).
+      # Institutional hospital pointers ONLY (49 hospitals, 0 scraped private doctor profile rows).
       - key: DIR_DB_FILENAME
         value: healthcare_directory_public.sqlite3.gz
       # API access controls & per-IP sliding-window rate limiting
@@ -46,8 +38,11 @@ services:
         value: "20"
       - key: PRESCRIPTION_RATE_LIMIT_PER_MIN
         value: "10"
+      - key: ASSISTANT_RATE_LIMIT_PER_MIN
+        value: "20"
       # Optional server-to-server X-API-Key guard (do NOT expose in public browser JS)
       - key: CAREBRIDGE_API_KEY
         sync: false
+      # Append your Vercel origin (https://<your-project>.vercel.app) once deployed
       - key: CORS_ORIGINS
         value: https://safa05-carebridge-ai.static.hf.space,https://huggingface.co

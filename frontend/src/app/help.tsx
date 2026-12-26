@@ -16,6 +16,10 @@ import {
   SectionHeading,
 } from "../components/ui";
 import { usePreferences } from "../preferences/PreferencesProvider";
+import {
+  askNonClinicalAssistant,
+  type NonClinicalAssistantResponse,
+} from "../services/api";
 import { Text, borderWidth, useAppTheme } from "../theme";
 
 const FAQ_KEYS = [
@@ -29,7 +33,7 @@ const FAQ_KEYS = [
 export default function HelpSupportScreen() {
   const { colors } = useAppTheme();
   const { chevronIcon } = usePreferences();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const webPointer = Platform.OS === "web" ? ({ cursor: "pointer" } as ViewStyle) : null;
 
@@ -39,6 +43,32 @@ export default function HelpSupportScreen() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [submittedNotice, setSubmittedNotice] = useState(false);
+
+  const [guideQuestion, setGuideQuestion] = useState("");
+  const [guideLoading, setGuideLoading] = useState(false);
+  const [guideError, setGuideError] = useState("");
+  const [guideResult, setGuideResult] = useState<NonClinicalAssistantResponse | null>(null);
+
+  const handleAskGuide = async (overrideQuestion?: string) => {
+    const q = (overrideQuestion ?? guideQuestion).trim();
+    if (q.length < 2) {
+      setGuideError(t("helpPage.assistantPlaceholder"));
+      return;
+    }
+    if (overrideQuestion) setGuideQuestion(overrideQuestion);
+    setGuideLoading(true);
+    setGuideError("");
+    setGuideResult(null);
+    try {
+      const lang = i18n.language === "ur" ? "ur" : "en";
+      const res = await askNonClinicalAssistant(q, lang);
+      setGuideResult(res);
+    } catch {
+      setGuideError(t("helpPage.assistantErrorNotice"));
+    } finally {
+      setGuideLoading(false);
+    }
+  };
 
   const filteredFaqs = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -88,6 +118,89 @@ export default function HelpSupportScreen() {
             />
           </View>
         </Card>
+
+        {/* Optional Non-Clinical Gemini Guide */}
+        <View style={styles.section}>
+          <SectionHeading title={t("helpPage.assistantHeading")} />
+          <Card>
+            <View style={styles.formBody}>
+              <Text style={[styles.bodyText, { color: colors.textSecondary }]}>
+                {t("helpPage.assistantDesc")}
+              </Text>
+              <Notice icon="shield-checkmark-outline">
+                {t("helpPage.assistantPrivacyNotice")}
+              </Notice>
+              <View style={styles.quickRow}>
+                {[
+                  t("helpPage.assistantQuick1"),
+                  t("helpPage.assistantQuick2"),
+                  t("helpPage.assistantQuick3"),
+                ].map((prompt) => (
+                  <Pressable
+                    key={prompt}
+                    accessibilityRole="button"
+                    onPress={() => handleAskGuide(prompt)}
+                    style={({ pressed }) => [
+                      styles.quickBtn,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: pressed ? colors.surfaceAlt : colors.surface,
+                      },
+                      webPointer,
+                    ]}
+                  >
+                    <Text style={[styles.quickBtnText, { color: colors.text }]}>
+                      {prompt}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <CBInput
+                label={t("helpPage.assistantLabel")}
+                icon="sparkles-outline"
+                placeholder={t("helpPage.assistantPlaceholder")}
+                value={guideQuestion}
+                onChangeText={(v) => {
+                  setGuideQuestion(v);
+                  if (guideError) setGuideError("");
+                }}
+                error={guideError || undefined}
+              />
+              <CBButton
+                title={guideLoading ? t("helpPage.assistantLoading") : t("helpPage.assistantAskBtn")}
+                icon="sparkles-outline"
+                disabled={guideLoading}
+                onPress={() => handleAskGuide()}
+              />
+              {guideResult && (
+                <View
+                  style={[
+                    styles.guideResultBox,
+                    {
+                      borderColor:
+                        guideResult.status === "blocked_clinical_boundary"
+                          ? colors.warning
+                          : colors.border,
+                      backgroundColor: colors.surfaceAlt,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.bodyText, { color: colors.text }]}>
+                    {guideResult.answer}
+                  </Text>
+                  {guideResult.status === "blocked_clinical_boundary" && (
+                    <CBButton
+                      title={t("helpPage.assistantBlockedCta")}
+                      variant="outline"
+                      icon="chatbubbles-outline"
+                      onPress={() => router.push("/pharmacist" as never)}
+                    />
+                  )}
+                </View>
+              )}
+            </View>
+          </Card>
+        </View>
 
         {/* Searchable FAQ */}
         <View style={styles.section}>
@@ -262,4 +375,18 @@ const styles = StyleSheet.create({
   faqQ: { flex: 1, fontSize: 14.5, fontWeight: "600" },
   faqA: { paddingHorizontal: 16, paddingBottom: 14, fontSize: 14, lineHeight: 21 },
   formBody: { padding: 16, gap: 14 },
+  quickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  quickBtn: {
+    borderWidth: borderWidth.thin,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  quickBtnText: { fontSize: 13, fontWeight: "500" },
+  guideResultBox: {
+    borderWidth: borderWidth.thin,
+    borderRadius: 12,
+    padding: 14,
+    gap: 10,
+  },
 });

@@ -73,6 +73,8 @@ flowchart TD
     LLM["Atomic Chat Local Server (Qwen2.5-1.5B-Instruct Q4_K_M, :1337)"]
     Val["Field-Level Grounding Validator (validate_llm_payload)"]
     Fallback["Deterministic Grounded Fallback (when offline or invalid JSON)"]
+    Firewall["Local Non-Clinical & PHI Firewall (gemini_assistant.py)"]
+    Gemini["Optional Gemini Free Tier (gemini-flash-lite-latest, Non-Clinical Only)"]
 
     User --> UI
     UI -->|"HTTPS / HTTP REST"| Sec
@@ -80,6 +82,9 @@ flowchart TD
     API --> Spell
     Spell --> MedDB
     API --> DirDB
+    API -->|"POST /assistant/guide"| Firewall
+    Firewall -->|"Permitted non-clinical only"| Gemini
+    Firewall -.->|"Blocked clinical/PHI -> /pharmacist"| UI
     MedDB --> Prompt
     Prompt -->|"temperature=0.1, JSON prompt"| LLM
     LLM -->|"Raw JSON response"| Val
@@ -203,7 +208,7 @@ Open separate PowerShell terminals (plus Atomic Chat running on port `1337`):
    npm run build:web
    ```
 
-For **direct free Vercel deployment** of the frontend (including graceful offline behavior when the local backend is not attached) and full local presentation instructions, see [DEPLOYMENT.md](DEPLOYMENT.md).
+For **Render Free deployment** (medicine/hospital/doctor directories + optional live-verified non-clinical Gemini guide `gemini-flash-lite-latest`), **Hugging Face Static Space / Vercel Free** frontend wiring, and local Atomic Chat presentation mode, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
@@ -217,6 +222,8 @@ Every response includes security headers (`X-Content-Type-Options: nosniff`, `X-
 |---|---|---|
 | `GET` | `/` | Minimal API service status JSON. |
 | `GET` | `/health` | Returns catalog existence/record counts and Atomic Chat model connectivity. |
+| `GET` | `/assistant/status` | Sanitized status of the optional non-clinical Gemini guide (never exposes `GEMINI_API_KEY`). |
+| `POST` | `/assistant/guide` | Optional non-clinical platform & demo guide (`gemini-flash-lite-latest`); hard pre-flight firewall blocks symptoms, medicines, prescriptions & PHI locally (`ASSISTANT_RATE_LIMIT_PER_MIN=20`). |
 | `GET` | `/medicines` | Search & paginate medicines (`q`, `category`, `prescription_status`, `dosage_form`, `sort_by`, `limit`, `offset`). |
 | `GET` | `/medicines/suggest` | Fuzzy spelling and search-as-you-type suggestions (`q`, `limit`, `dosage_form`). |
 | `GET` | `/medicines/{medicine_id}` | Full medicine detail record including source reference metadata. |
@@ -237,13 +244,14 @@ All results below were measured locally against this repository on `2026-12-26`:
 
 | Check | Command | Result |
 |---|---|---|
-| **i18n Validation** | `npm run validate:i18n` | **`[PASS]`** — `1,226` EN / `1,226` UR keys, `71` files scanned, `1,045` code refs checked |
+| **i18n Validation** | `npm run validate:i18n` | **`[PASS]`** — `1,238` EN / `1,238` UR keys, `71` files scanned, `1,057` code refs checked |
 | **TypeScript Check** | `npx tsc --noEmit` | **Exit `0`** (no errors) |
-| **Web Production Build** | `npm run build:web` | **Exit `0`** — bundled in `2.27s` (`1,062` modules, `29` web bundles, `48` assets exported to `dist/`) |
-| **Backend Pytest Suite** | `.\venv\Scripts\pytest.exe tests -q` | **`55 passed in 18.39s`** |
+| **Web Production Build** | `npm run build:web` | **Exit `0`** — exported cleanly (`1,062` modules, `29` web bundles, `48` assets to `dist/`) |
+| **Backend Pytest Suite** | `.\venv\Scripts\pytest.exe tests -q` | **`68 passed`** *(includes clinical/PHI firewall, security headers, rate limits & API-key tests)* |
 | **Live FastAPI Health** | `GET http://127.0.0.1:8000/health` | **HTTP `200`** — `status: "ok"`, `250,277` records, `model.status: "connected"` |
 | **Live Atomic Chat Check** | `GET http://127.0.0.1:1337/v1/models` | **HTTP `200`** — `Qwen/qwen2_5-1_5b-instruct-q4_k_m`, `context_length: 4096` |
-| **Synthetic RAG Inference** | `POST /pharmacist` (`Panadol 500mg Tablet`, synthetic age `30`) | **HTTP `200`** — `wall_ms: 25,654 ms` (`model: 25,006 ms`), `model_status: "qwen_grounded"`, `4` retrieved sources, `validation_notes: []` |
+| **Synthetic RAG Inference** | `POST /pharmacist` (`Panadol 500mg Tablet`, synthetic age `30`) | **HTTP `200`** — `wall_ms: 22,023 ms` (`llm: 21,627 ms`), `model_status: "qwen_grounded"`, `4` retrieved sources, `validation_notes: []` |
+| **Live Gemini Non-Clinical Check** | `test_gemini_assistant.py` (`gemini-flash-lite-latest`) | **`GET /models` HTTP `200`**, clinical firewall **`PASS`**, real non-clinical generation **`PASS`**, latency **`1,470 ms`** |
 
 ---
 

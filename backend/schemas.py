@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -386,3 +386,27 @@ class DirectoryStatsResponse(BaseModel):
     total_doctors: int
     doctors_with_schedule: int
     by_hospital: list[HospitalDoctorCountItem] = Field(default_factory=list)
+
+
+class NonClinicalAssistantRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=600)
+    response_language: Literal["en", "ur"] = "en"
+
+
+class NonClinicalAssistantResponse(BaseModel):
+    status: str
+    answer: str
+    model_used: Optional[str] = None
+    used_gemini: bool = False
+    redirect_route: Optional[str] = None
+    privacy_notice: str
+    latency_ms: Optional[int] = None
+
+
+class AssistantStatusResponse(BaseModel):
+    configured: bool
+    model: str
+    scope: str
+    status: str
+    free_tier_data_notice: str
+    error: Optional[str] = None

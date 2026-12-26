@@ -588,4 +588,36 @@ export async function fetchDoctors(
   return data;
 }
 
+export type NonClinicalAssistantResponse = {
+  status:
+    | "ok"
+    | "blocked_clinical_boundary"
+    | "unconfigured"
+    | "rate_limited"
+    | "invalid_input"
+    | "error"
+    | string;
+  answer: string;
+  model_used?: string | null;
+  used_gemini: boolean;
+  redirect_route?: string | null;
+  privacy_notice: string;
+  latency_ms?: number | null;
+};
+
+export async function askNonClinicalAssistant(
+  question: string,
+  responseLanguage: "en" | "ur" = "en"
+): Promise<NonClinicalAssistantResponse> {
+  const { data } = await api.post<NonClinicalAssistantResponse>(
+    "/assistant/guide",
+    {
+      question,
+      response_language: responseLanguage,
+    },
+    { timeout: 25000 }
+  );
+  return data;
+}
+
 export default api;

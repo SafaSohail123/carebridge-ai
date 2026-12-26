@@ -22,6 +22,10 @@ from directory_service import (
     list_doctors,
     list_hospitals,
 )
+from gemini_assistant import (
+    ask_non_clinical_assistant,
+    get_gemini_assistant_status,
+)
 from llm_client import check_model_health
 from rag_service import (
     ALLOWED_EXTENSIONS,
@@ -39,6 +43,7 @@ from retrieval import (
     list_medicines,
 )
 from schemas import (
+    AssistantStatusResponse,
     DirectoryStatsResponse,
     DoctorDetailResponse,
     DoctorListResponse,
@@ -49,6 +54,8 @@ from schemas import (
     MedicineDetailResponse,
     MedicineListResponse,
     MedicineSuggestResponse,
+    NonClinicalAssistantRequest,
+    NonClinicalAssistantResponse,
     PharmacistRequest,
     PharmacistResponse,
     PrescriptionReviewResponse,
@@ -126,6 +133,8 @@ def _rate_limit_policy(path: str, method: str) -> tuple[str, int]:
         return "pharmacist", _env_int("PHARMACIST_RATE_LIMIT_PER_MIN", 20)
     if method == "POST" and path == "/prescription/review":
         return "prescription", _env_int("PRESCRIPTION_RATE_LIMIT_PER_MIN", 10)
+    if method == "POST" and path == "/assistant/guide":
+        return "assistant", _env_int("ASSISTANT_RATE_LIMIT_PER_MIN", 20)
     return "general", _env_int("RATE_LIMIT_PER_MIN", 120)
 
 
@@ -173,13 +182,13 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     method = request.method.upper()
 
-    exempt = method == "OPTIONS" or (method == "GET" and path in {"/", "/health"})
+    exempt = method == "OPTIONS" or (method == "GET" and path in {"/", "/health", "/assistant/status"})
     if not exempt:
         configured_api_key = os.getenv("CAREBRIDGE_API_KEY", "").strip()
         protect_all = _env_bool("API_KEY_PROTECT_ALL", False)
         requires_key = bool(configured_api_key) and (
             protect_all
-            or (method == "POST" and path in {"/pharmacist", "/prescription/review"})
+            or (method == "POST" and path in {"/pharmacist", "/prescription/review", "/assistant/guide"})
         )
         if requires_key:
             provided_key = request.headers.get("x-api-key", "").strip()
@@ -243,6 +252,21 @@ def health_check() -> HealthResponse:
     model = check_model_health()
     overall = "ok" if catalog.get("database_exists") else "degraded"
     return HealthResponse(status=overall, catalog=catalog, model=model)
+
+
+@app.get("/assistant/status", response_model=AssistantStatusResponse)
+def assistant_status() -> AssistantStatusResponse:
+    return AssistantStatusResponse(**get_gemini_assistant_status(verify_live=False))
+
+
+@app.post("/assistant/guide", response_model=NonClinicalAssistantResponse)
+def assistant_guide(payload: NonClinicalAssistantRequest) -> NonClinicalAssistantResponse:
+    return NonClinicalAssistantResponse(
+        **ask_non_clinical_assistant(
+            question=payload.question,
+            response_language=payload.response_language,
+        )
+    )
 
 
 @app.get("/medicines", response_model=MedicineListResponse)
