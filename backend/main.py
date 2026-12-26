@@ -72,7 +72,7 @@ DEFAULT_CORS_ORIGINS = [
 def _get_cors_origins() -> list[str]:
     env_origins = os.getenv("CORS_ORIGINS", "").strip()
     if env_origins:
-        return [item.strip() for item in env_origins.split(",") if item.strip()]
+        return [item.strip().rstrip("/") for item in env_origins.split(",") if item.strip().rstrip("/")]
     return DEFAULT_CORS_ORIGINS
 
 

@@ -191,14 +191,41 @@ function main() {
     }
   }
 
+  // API URL audit: warn clearly if built without a remote HTTPS EXPO_PUBLIC_API_URL
+  const configuredApiUrl = (process.env.EXPO_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  let remoteHttpsInBundle = false;
+  for (const file of files) {
+    if (path.extname(file).toLowerCase() === ".js" && configuredApiUrl.startsWith("https://")) {
+      const text = fs.readFileSync(file, "utf8");
+      if (text.includes(configuredApiUrl)) {
+        remoteHttpsInBundle = true;
+        break;
+      }
+    }
+  }
+
   console.log("CareBridge HF Static Space Staging Report");
   console.log("-----------------------------------------");
-  console.log(`Output directory: ${OUT_DIR}`);
-  console.log(`Total files:      ${files.length}`);
-  console.log(`Total size:       ${(totalBytes / (1024 * 1024)).toFixed(2)} MB`);
-  console.log(`Route fallbacks:  ${ROUTES.length} routes + 404.html`);
-  console.log(`Forbidden files:  ${badFiles.length}`);
-  console.log(`Secret hits:      ${secretHits.length}`);
+  console.log(`Output directory:   ${OUT_DIR}`);
+  console.log(`Total files:        ${files.length}`);
+  console.log(`Total size:         ${(totalBytes / (1024 * 1024)).toFixed(2)} MB`);
+  console.log(`Route fallbacks:    ${ROUTES.length} routes + 404.html`);
+  console.log(`Configured API URL: ${configuredApiUrl || "NONE (offline-safe static mode)"}`);
+  console.log(`Forbidden files:    ${badFiles.length}`);
+  console.log(`Secret hits:        ${secretHits.length}`);
+
+  if (!configuredApiUrl || !configuredApiUrl.startsWith("https://")) {
+    console.warn(
+      "[WARN] EXPO_PUBLIC_API_URL is not set to a remote https:// backend. " +
+        "Remote visitors on Hugging Face will see offline notices until you rebuild with " +
+        "$env:EXPO_PUBLIC_API_URL='https://<your-render-service>.onrender.com' and re-run build:web + prepare:hf-static."
+    );
+  } else if (!remoteHttpsInBundle) {
+    console.warn(
+      `[WARN] EXPO_PUBLIC_API_URL (${configuredApiUrl}) was NOT found in dist JS bundles. ` +
+        "Re-run 'npm run build:web' with EXPO_PUBLIC_API_URL set before 'npm run prepare:hf-static'."
+    );
+  }
 
   if (badFiles.length > 0 || secretHits.length > 0) {
     if (badFiles.length > 0) console.error("Forbidden files:", badFiles);

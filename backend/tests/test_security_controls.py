@@ -234,3 +234,16 @@ def test_cloudflare_verifier_imports_and_checks_creds(monkeypatch) -> None:
     assert base_url == ""
     assert api_key == ""
 
+
+def test_get_cors_origins_strips_trailing_slashes(monkeypatch) -> None:
+    import main
+
+    monkeypatch.setenv(
+        "CORS_ORIGINS",
+        " https://safa05-carebridge-ai.static.hf.space/ , https://carebridge.vercel.app/// ",
+    )
+    assert main._get_cors_origins() == [
+        "https://safa05-carebridge-ai.static.hf.space",
+        "https://carebridge.vercel.app",
+    ]
+

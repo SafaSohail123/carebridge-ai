@@ -1,8 +1,12 @@
 import axios, { AxiosError } from "axios";
 import { Platform } from "react-native";
 
+const RAW_ENV_API_URL = (process.env.EXPO_PUBLIC_API_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
 export const API_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
+  RAW_ENV_API_URL ||
   (Platform.OS === "android"
     ? "http://10.0.2.2:8000"
     : "http://localhost:8000");
@@ -21,7 +25,7 @@ const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
  */
 export function isHostedWithoutBackend(): boolean {
   if (Platform.OS !== "web" || typeof window === "undefined") return false;
-  if ((process.env.EXPO_PUBLIC_API_URL || "").trim()) return false;
+  if (RAW_ENV_API_URL) return false;
   const host = (window.location.hostname || "").toLowerCase();
   return Boolean(host) && !LOCAL_HOSTNAMES.has(host);
 }
