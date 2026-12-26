@@ -1355,6 +1355,24 @@ const en = {
     externalSitesBody: 'CareBridge does not operate partner pharmacies or process hospital bookings or payments. Availability, fees, schedules, and stock must always be confirmed directly with the provider.',
     relatedLinksTitle: 'Related Information',
   },
+  demoAccess: {
+    title: 'Demo Access Code',
+    subtitle: 'Enter the authorized access code provided for this protected backend deployment.',
+    bannerTitle: 'Access code required',
+    bannerBody: 'This backend requires a Demo Access Code for protected requests. Enter the code below for this session only.',
+    inputLabel: 'Demo Access Code',
+    inputPlaceholder: 'Enter access code',
+    applyBtn: 'Apply Code',
+    clearBtn: 'Clear Code',
+    appliedNotice: 'Access code saved in memory for this session only. Retry your request now.',
+    clearedNotice: 'Access code cleared from memory.',
+    emptyError: 'Please enter a valid access code.',
+    statusActive: 'Active (Session Only)',
+    statusNotSet: 'Not Set',
+    sessionOnlyNote: 'Kept only in memory for this browser session. Never saved to device storage, cookies, or sent to external websites.',
+    authRequiredError: 'Access code required. Enter your authorized Demo Access Code in the banner above or in Settings, then try again.',
+    dismissLabel: 'Dismiss access code banner',
+  },
 };
 
 export type TranslationSchema = typeof en;

@@ -275,3 +275,44 @@ def test_restricted_academic_demo_protect_all_mode(monkeypatch) -> None:
         assert client.post("/assistant/guide", json={"question": "How do I switch themes?"}).status_code == 401
         assert client.get("/directory/stats", headers={"X-API-Key": "academic-demo-key"}).status_code == 200
 
+
+def test_default_cors_origins_and_vercel_401_cors_headers(monkeypatch) -> None:
+    import main
+
+    assert "https://carebridgehealthai.vercel.app" in main.DEFAULT_CORS_ORIGINS
+    assert "https://safa05-carebridge-ai.static.hf.space" in main.DEFAULT_CORS_ORIGINS
+
+    monkeypatch.setenv("CAREBRIDGE_API_KEY", "academic-demo-key")
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("ASSISTANT_RATE_LIMIT_PER_MIN", "20")
+
+    origin = "https://carebridgehealthai.vercel.app"
+    denied = client.post(
+        "/assistant/guide",
+        json={"question": "How do I switch to Urdu RTL?"},
+        headers={"Origin": origin},
+    )
+    assert denied.status_code == 401
+    assert denied.headers.get("access-control-allow-origin") == origin
+
+    with patch(
+        "main.ask_non_clinical_assistant",
+        return_value={
+            "status": "ok",
+            "answer": "Open Settings and choose Urdu.",
+            "model_used": "mock",
+            "used_gemini": False,
+            "redirect_route": None,
+            "privacy_notice": "Non-clinical only.",
+            "latency_ms": 1,
+        },
+    ):
+        allowed = client.post(
+            "/assistant/guide",
+            json={"question": "How do I switch to Urdu RTL?"},
+            headers={"Origin": origin, "X-API-Key": "academic-demo-key"},
+        )
+    assert allowed.status_code == 200
+    assert allowed.headers.get("access-control-allow-origin") == origin
+

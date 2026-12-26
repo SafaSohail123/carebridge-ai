@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import CBButton from "../components/CBButton";
 import CBInput from "../components/CBInput";
+import DemoAccessPanel from "../components/DemoAccessPanel";
 import {
   Card,
   FadeInView,
@@ -18,8 +19,10 @@ import {
 import { usePreferences } from "../preferences/PreferencesProvider";
 import {
   askNonClinicalAssistant,
+  isAuthRequiredError,
   type NonClinicalAssistantResponse,
 } from "../services/api";
+import { useDemoAccessSession } from "../state/demoAccessSession";
 import { Text, borderWidth, useAppTheme } from "../theme";
 
 const FAQ_KEYS = [
@@ -35,6 +38,7 @@ export default function HelpSupportScreen() {
   const { chevronIcon } = usePreferences();
   const { t, i18n } = useTranslation();
   const router = useRouter();
+  const { authRequired } = useDemoAccessSession();
   const webPointer = Platform.OS === "web" ? ({ cursor: "pointer" } as ViewStyle) : null;
 
   const [query, setQuery] = useState("");
@@ -63,8 +67,12 @@ export default function HelpSupportScreen() {
       const lang = i18n.language === "ur" ? "ur" : "en";
       const res = await askNonClinicalAssistant(q, lang);
       setGuideResult(res);
-    } catch {
-      setGuideError(t("helpPage.assistantErrorNotice"));
+    } catch (err) {
+      setGuideError(
+        isAuthRequiredError(err)
+          ? t("demoAccess.authRequiredError")
+          : t("helpPage.assistantErrorNotice")
+      );
     } finally {
       setGuideLoading(false);
     }
@@ -172,6 +180,7 @@ export default function HelpSupportScreen() {
                 disabled={guideLoading}
                 onPress={() => handleAskGuide()}
               />
+              {authRequired ? <DemoAccessPanel variant="compact" /> : null}
               {guideResult && (
                 <View
                   style={[

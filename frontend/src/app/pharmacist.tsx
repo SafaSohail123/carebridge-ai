@@ -32,6 +32,7 @@ import { usePreferences } from "../preferences/PreferencesProvider";
 import {
   askPharmacist,
   fetchMedicineById,
+  isAuthRequiredError,
   reviewPrescription,
   suggestMedicines,
   type ApiMedicineRecord,
@@ -511,6 +512,9 @@ export default function PharmacistScreen() {
         ) {
           return;
         }
+        const authMsg = isAuthRequiredError(err)
+          ? t("demoAccess.authRequiredError")
+          : null;
         const serverDetail =
           axios.isAxiosError(err) &&
           typeof err.response?.data?.detail === "string"
@@ -521,7 +525,7 @@ export default function PharmacistScreen() {
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            text: serverDetail || t("aiChat.requestFailedMessage"),
+            text: authMsg || serverDetail || t("aiChat.requestFailedMessage"),
             isError: true,
             retryPayload: payload,
           },
@@ -867,12 +871,15 @@ export default function PharmacistScreen() {
       ) {
         return;
       }
+      const authMsg = isAuthRequiredError(err)
+        ? t("demoAccess.authRequiredError")
+        : null;
       const serverDetail =
         axios.isAxiosError(err) &&
         typeof err.response?.data?.detail === "string"
           ? err.response.data.detail
           : null;
-      setInlineError(serverDetail || t("aiChat.requestFailedMessage"));
+      setInlineError(authMsg || serverDetail || t("aiChat.requestFailedMessage"));
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;

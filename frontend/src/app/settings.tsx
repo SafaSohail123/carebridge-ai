@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useAccount } from "../account/useAccount";
 import CBButton from "../components/CBButton";
 import CBInput from "../components/CBInput";
+import DemoAccessPanel from "../components/DemoAccessPanel";
 import {
   Badge,
   Card,
@@ -737,6 +738,8 @@ export default function SettingsScreen() {
               }
             />
           </Card>
+
+          <DemoAccessPanel variant="card" />
         </View>
 
         {/* SUBSCRIPTION */}

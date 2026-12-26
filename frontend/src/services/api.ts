@@ -1,5 +1,9 @@
-import axios, { AxiosError } from "axios";
+import axios, { AxiosError, AxiosHeaders } from "axios";
 import { Platform } from "react-native";
+import {
+  getDemoAccessCode,
+  markDemoAuthRequired,
+} from "../state/demoAccessSession";
 
 const RAW_ENV_API_URL = (process.env.EXPO_PUBLIC_API_URL || "")
   .trim()
@@ -40,8 +44,33 @@ api.interceptors.request.use((config) => {
       )
     );
   }
+  const demoCode = getDemoAccessCode();
+  if (demoCode) {
+    const headers = AxiosHeaders.from(config.headers);
+    headers.set("X-API-Key", demoCode);
+    config.headers = headers;
+  }
   return config;
 });
+
+api.interceptors.response.use(
+  (response) => {
+    if (getDemoAccessCode()) {
+      markDemoAuthRequired(false);
+    }
+    return response;
+  },
+  (error) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      markDemoAuthRequired(true);
+    }
+    return Promise.reject(error);
+  }
+);
+
+export function isAuthRequiredError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 401;
+}
 
 export type ModelHealth = {
   status: "connected" | "model_not_found" | "unreachable" | string;

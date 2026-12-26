@@ -71,6 +71,7 @@ DEFAULT_CORS_ORIGINS = [
     "http://127.0.0.1:8082",
     "http://127.0.0.1:19006",
     "http://127.0.0.1:3000",
+    "https://carebridgehealthai.vercel.app",
     "https://safa05-carebridge-ai.static.hf.space",
     "https://huggingface.co",
 ]

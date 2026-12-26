@@ -7,6 +7,7 @@ import { I18nextProvider, useTranslation } from "react-i18next";
 
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import DemoAccessPanel from "../components/DemoAccessPanel";
 import i18n from "../i18n";
 import { PreferencesProvider, usePreferences } from "../preferences/PreferencesProvider";
 import { ThemeProvider, useAppTheme } from "../theme";
@@ -25,6 +26,8 @@ function ThemedStack() {
       }}
     >
       <StatusBar style={isDark ? "light" : "dark"} />
+
+      <DemoAccessPanel variant="banner" />
 
       <View style={{ flex: 1 }}>
         <Stack

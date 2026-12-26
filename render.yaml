@@ -40,9 +40,12 @@ services:
         value: "10"
       - key: ASSISTANT_RATE_LIMIT_PER_MIN
         value: "20"
-      # Optional server-to-server X-API-Key guard (do NOT expose in public browser JS)
+      # Optional restricted demo X-API-Key guard (do NOT expose in public browser JS).
+      # Authorized browser users enter the matching code via the in-session Demo Access Code
+      # input (Settings -> AI, or the automatic unlock banner on HTTP 401).
+      # Optionally add API_KEY_PROTECT_ALL=true in Render to also gate GET directory routes.
       - key: CAREBRIDGE_API_KEY
         sync: false
-      # Append your Vercel origin (https://<your-project>.vercel.app) once deployed
+      # Exact production frontend origins (Vercel + Hugging Face Static Space)
       - key: CORS_ORIGINS
-        value: https://safa05-carebridge-ai.static.hf.space,https://huggingface.co
+        value: https://carebridgehealthai.vercel.app,https://safa05-carebridge-ai.static.hf.space,https://huggingface.co

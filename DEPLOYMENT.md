@@ -33,7 +33,8 @@ CareBridge strictly separates the **local clinical AI Pharmacist** from the **op
 | `CATALOG_HF_REPO` | Private HF Dataset repo ID (e.g., `Safa05/carebridge-catalog-data`) |
 | `MED_DB_FILENAME` | `medicine_catalog_public.sqlite3.gz` (`0.323 MB`, `1,962` authorized records) |
 | `DIR_DB_FILENAME` | `healthcare_directory_public.sqlite3.gz` (`0.017 MB`, `49` hospital pointers, `0` scraped doctors) |
-| `CORS_ORIGINS` | `https://safa05-carebridge-ai.static.hf.space,https://huggingface.co` *(append `,https://<your-project>.vercel.app` when Vercel is live)* |
+| `CORS_ORIGINS` | `https://carebridgehealthai.vercel.app,https://safa05-carebridge-ai.static.hf.space,https://huggingface.co` |
+| `CAREBRIDGE_API_KEY` | Optional secret access code for restricted demo deployments *(never commit or put in `EXPO_PUBLIC_*`; authorized browser users enter it via the in-session Demo Access Code input in Settings → AI or the automatic HTTP `401` unlock banner)* |
 | `RATE_LIMIT_ENABLED` | `true` (`RATE_LIMIT_PER_MIN=120`, `PHARMACIST_RATE_LIMIT_PER_MIN=20`, `PRESCRIPTION_RATE_LIMIT_PER_MIN=10`, `ASSISTANT_RATE_LIMIT_PER_MIN=20`) |
 
 ### Post-Deploy Backend Verification
