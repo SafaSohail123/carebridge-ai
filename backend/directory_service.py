@@ -12,6 +12,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Optional
 
+from runtime_paths import get_directory_db_path, open_sqlite_readonly
+
 ROOT = Path(__file__).resolve().parent
 DIRECTORY_DB_PATH = ROOT / "indexes" / "healthcare_directory.sqlite3"
 
@@ -52,14 +54,17 @@ def _normalize_day_token(raw: str) -> str:
     return raw.strip()
 
 
+def _resolve_directory_db_path() -> Path:
+    return get_directory_db_path()
+
+
 def _connect() -> sqlite3.Connection:
-    if not DIRECTORY_DB_PATH.exists():
+    target = _resolve_directory_db_path()
+    if not target.exists():
         raise FileNotFoundError(
             "Healthcare directory database not found. Run backend/import_healthcare_directory.py first."
         )
-    conn = sqlite3.connect(str(DIRECTORY_DB_PATH))
-    conn.row_factory = sqlite3.Row
-    return conn
+    return open_sqlite_readonly(target)
 
 
 def _parse_json_list(raw: Optional[str]) -> list[str]:
@@ -164,7 +169,7 @@ def _row_to_doctor(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def get_directory_stats() -> dict[str, Any]:
-    if not DIRECTORY_DB_PATH.exists():
+    if not _resolve_directory_db_path().exists():
         return {
             "database_exists": False,
             "total_hospitals": 0,

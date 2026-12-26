@@ -20,6 +20,7 @@ class CatalogStats(BaseModel):
     total_records: int
     by_source: dict[str, int] = Field(default_factory=dict)
     by_authority_type: dict[str, int] = Field(default_factory=dict)
+    bootstrap_error: Optional[str] = None
 
 
 class HealthResponse(BaseModel):

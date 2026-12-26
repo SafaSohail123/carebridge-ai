@@ -30,14 +30,47 @@ import os
 import shutil
 import sqlite3
 import sys
+import threading
+import time
 from pathlib import Path
+from typing import Any
+
+from runtime_paths import (
+    get_directory_db_path,
+    get_hf_cache_dir,
+    get_medicine_db_path,
+    get_runtime_indexes_dir,
+    is_serverless_runtime,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 INDEXES_DIR = BASE_DIR / "indexes"
-SOURCE_MED_DB = INDEXES_DIR / "medicine_catalog.sqlite3"
-HEALTHCARE_DB = INDEXES_DIR / "healthcare_directory.sqlite3"
+_DEFAULT_SOURCE_MED_DB = INDEXES_DIR / "medicine_catalog.sqlite3"
+_DEFAULT_HEALTHCARE_DB = INDEXES_DIR / "healthcare_directory.sqlite3"
+SOURCE_MED_DB = _DEFAULT_SOURCE_MED_DB
+HEALTHCARE_DB = _DEFAULT_HEALTHCARE_DB
 
 AUTHORIZED_AUTHORITIES = ("official_drap", "drap_formulary_reference")
+
+
+def _resolve_runtime_db_targets() -> tuple[Path, Path]:
+    """Use runtime_paths (/tmp on Vercel, indexes/ locally) unless module globals are overridden."""
+    med_db = SOURCE_MED_DB if SOURCE_MED_DB != _DEFAULT_SOURCE_MED_DB else get_medicine_db_path()
+    dir_db = HEALTHCARE_DB if HEALTHCARE_DB != _DEFAULT_HEALTHCARE_DB else get_directory_db_path()
+    return med_db, dir_db
+
+_BOOTSTRAP_LOCK = threading.Lock()
+_BOOTSTRAP_RETRY_COOLDOWN_SEC = 15.0
+_LAST_BOOTSTRAP_ERROR: str | None = None
+_LAST_BOOTSTRAP_FAILURE_AT: float = 0.0
+
+
+def _reset_bootstrap_state() -> None:
+    """Reset lazy bootstrap cooldown state (used by unit tests)."""
+    global _LAST_BOOTSTRAP_ERROR, _LAST_BOOTSTRAP_FAILURE_AT
+    with _BOOTSTRAP_LOCK:
+        _LAST_BOOTSTRAP_ERROR = None
+        _LAST_BOOTSTRAP_FAILURE_AT = 0.0
 
 
 def build_authorized_public_db(output_path: Path, source_path: Path = SOURCE_MED_DB) -> dict[str, object]:
@@ -141,8 +174,9 @@ def build_authorized_directory_db(
     output_path: Path,
     source_path: Path = HEALTHCARE_DB,
     public_only: bool = False,
+    include_public_hospital_doctors: bool = False,
 ) -> dict[str, object]:
-    """Create a clean directory DB containing institutional hospital pointers only (0 scraped doctors)."""
+    """Create a clean directory DB containing institutional hospital pointers and optionally public-hospital doctors."""
     if not source_path.exists():
         raise FileNotFoundError(f"Source healthcare directory not found: {source_path}")
 
@@ -185,6 +219,24 @@ def build_authorized_directory_db(
                 f"SELECT {col_list} FROM hospitals ORDER BY id"
             ).fetchall()
         dst.executemany(f"INSERT INTO hospitals ({col_list}) VALUES ({placeholders})", hosp_rows)
+
+        if include_public_hospital_doctors:
+            doc_cols = [r[1] for r in src.execute("PRAGMA table_info(doctors)").fetchall()]
+            d_list = ", ".join(f"d.{c}" for c in doc_cols)
+            d_ins_list = ", ".join(doc_cols)
+            d_ph = ", ".join("?" for _ in doc_cols)
+            doc_rows = src.execute(
+                f"SELECT {d_list} FROM doctors d "
+                "JOIN hospitals h ON d.hospital_id = h.id "
+                "WHERE lower(h.type) = 'public' ORDER BY d.id"
+            ).fetchall()
+            if doc_rows:
+                dst.executemany(
+                    f"INSERT INTO doctors ({d_ins_list}) VALUES ({d_ph})", doc_rows
+                )
+            if fts_row and fts_row[0]:
+                dst.execute("INSERT INTO doctors_fts(doctors_fts) VALUES('rebuild');")
+
         dst.commit()
 
         dst.execute("VACUUM;")
@@ -195,6 +247,13 @@ def build_authorized_directory_db(
             dst.execute("SELECT type, COUNT(*) FROM hospitals GROUP BY type").fetchall()
         )
         total_doctors = int(dst.execute("SELECT COUNT(*) FROM doctors").fetchone()[0])
+        doctors_with_schedule = int(
+            dst.execute(
+                "SELECT COUNT(*) FROM doctors "
+                "WHERE trim(coalesce(consultation_days, '')) != '' "
+                "OR trim(coalesce(consultation_timings, '')) != ''"
+            ).fetchone()[0]
+        )
     finally:
         src.close()
         dst.close()
@@ -203,14 +262,17 @@ def build_authorized_directory_db(
     return {
         "output_path": str(output_path),
         "public_only": public_only,
+        "include_public_hospital_doctors": include_public_hospital_doctors,
         "total_hospitals": total_hospitals,
         "by_type": by_type,
         "total_doctors": total_doctors,
+        "doctors_with_schedule": doctors_with_schedule,
         "size_mb": round(size_mb, 3),
     }
 
 
 def _download_gz_db(repo_id: str, filename: str, dest: Path, token: str | None) -> bool:
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     from huggingface_hub import hf_hub_download
 
     if dest.exists() and dest.stat().st_size > 1024:
@@ -218,13 +280,22 @@ def _download_gz_db(repo_id: str, filename: str, dest: Path, token: str | None) 
         return True
 
     dest.parent.mkdir(parents=True, exist_ok=True)
+    use_tmp_cache = is_serverless_runtime() or bool((os.getenv("CAREBRIDGE_DATA_DIR") or "").strip())
+    cache_dir = get_hf_cache_dir() if use_tmp_cache else None
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
     print(f"[bootstrap] Downloading {filename} from dataset repo {repo_id}...")
-    local_gz = hf_hub_download(
-        repo_id=repo_id,
-        filename=filename,
-        repo_type="dataset",
-        token=token or None,
-    )
+    dl_kwargs: dict[str, Any] = {
+        "repo_id": repo_id,
+        "filename": filename,
+        "repo_type": "dataset",
+        "token": token or None,
+    }
+    if cache_dir is not None:
+        dl_kwargs["cache_dir"] = str(cache_dir)
+
+    local_gz = hf_hub_download(**dl_kwargs)
     tmp_path = dest.with_suffix(dest.suffix + ".tmp")
     if filename.endswith(".gz"):
         with gzip.open(local_gz, "rb") as src_f, tmp_path.open("wb") as dst_f:
@@ -232,38 +303,114 @@ def _download_gz_db(repo_id: str, filename: str, dest: Path, token: str | None) 
     else:
         shutil.copy2(local_gz, tmp_path)
     tmp_path.replace(dest)
+
+    # Free ephemeral /tmp disk space on serverless after decompressing.
+    if cache_dir is not None:
+        try:
+            local_path = Path(local_gz).resolve()
+            if cache_dir.resolve() in local_path.parents and local_path.exists():
+                local_path.unlink()
+        except OSError:
+            pass
+
     print(f"[bootstrap] Ready: {dest.name} ({dest.stat().st_size / (1024 * 1024):.2f} MB)")
     return True
 
 
+def _db_ready(path: Path) -> bool:
+    return path.exists() and path.stat().st_size > 1024
+
+
+def ensure_runtime_dbs_ready() -> dict[str, Any]:
+    """Thread-safe lazy SQLite bootstrap for Vercel serverless cold starts and local CLI."""
+    global _LAST_BOOTSTRAP_ERROR, _LAST_BOOTSTRAP_FAILURE_AT
+
+    med_db, dir_db = _resolve_runtime_db_targets()
+
+    if _db_ready(med_db) and _db_ready(dir_db):
+        return {
+            "ready": True,
+            "medicine_db_exists": True,
+            "directory_db_exists": True,
+            "error": None,
+        }
+
+    with _BOOTSTRAP_LOCK:
+        # Re-check after acquiring lock
+        med_db, dir_db = _resolve_runtime_db_targets()
+        if _db_ready(med_db) and _db_ready(dir_db):
+            return {
+                "ready": True,
+                "medicine_db_exists": True,
+                "directory_db_exists": True,
+                "error": None,
+            }
+
+        repo_id = (os.getenv("CATALOG_HF_REPO") or "").strip()
+        if not repo_id:
+            return {
+                "ready": _db_ready(med_db) and _db_ready(dir_db),
+                "medicine_db_exists": _db_ready(med_db),
+                "directory_db_exists": _db_ready(dir_db),
+                "error": "CATALOG_HF_REPO is not configured.",
+            }
+
+        now = time.monotonic()
+        if (
+            _LAST_BOOTSTRAP_ERROR is not None
+            and (now - _LAST_BOOTSTRAP_FAILURE_AT) < _BOOTSTRAP_RETRY_COOLDOWN_SEC
+        ):
+            return {
+                "ready": _db_ready(med_db) and _db_ready(dir_db),
+                "medicine_db_exists": _db_ready(med_db),
+                "directory_db_exists": _db_ready(dir_db),
+                "error": _LAST_BOOTSTRAP_ERROR,
+            }
+
+        get_runtime_indexes_dir().mkdir(parents=True, exist_ok=True)
+        token = (os.getenv("HF_DATASET_TOKEN") or os.getenv("HF_TOKEN") or "").strip() or None
+        med_filename = (os.getenv("MED_DB_FILENAME") or "medicine_catalog_public.sqlite3.gz").strip()
+        dir_filename = (os.getenv("DIR_DB_FILENAME") or "healthcare_directory_public.sqlite3.gz").strip()
+
+        try:
+            if not _db_ready(med_db):
+                _download_gz_db(repo_id, med_filename, med_db, token)
+            if not _db_ready(dir_db):
+                _download_gz_db(repo_id, dir_filename, dir_db, token)
+            _LAST_BOOTSTRAP_ERROR = None
+            _LAST_BOOTSTRAP_FAILURE_AT = 0.0
+            return {
+                "ready": True,
+                "medicine_db_exists": _db_ready(med_db),
+                "directory_db_exists": _db_ready(dir_db),
+                "error": None,
+            }
+        except Exception as exc:
+            # Never store or print tokens; keep error message sanitized to exception type.
+            safe_error = f"Database bootstrap failed ({type(exc).__name__})."
+            print(f"[bootstrap] ERROR downloading runtime DBs: {safe_error}", file=sys.stderr)
+            _LAST_BOOTSTRAP_ERROR = safe_error
+            _LAST_BOOTSTRAP_FAILURE_AT = time.monotonic()
+            return {
+                "ready": False,
+                "medicine_db_exists": _db_ready(med_db),
+                "directory_db_exists": _db_ready(dir_db),
+                "error": safe_error,
+            }
+
+
 def ensure_runtime_dbs() -> int:
-    """Download read-only runtime SQLite DBs on ephemeral cloud boot if missing."""
-    INDEXES_DIR.mkdir(parents=True, exist_ok=True)
-    repo_id = (os.getenv("CATALOG_HF_REPO") or "").strip()
-    token = (os.getenv("HF_DATASET_TOKEN") or os.getenv("HF_TOKEN") or "").strip() or None
-    med_filename = (os.getenv("MED_DB_FILENAME") or "medicine_catalog_public.sqlite3.gz").strip()
-    dir_filename = (os.getenv("DIR_DB_FILENAME") or "healthcare_directory.sqlite3.gz").strip()
-
-    if SOURCE_MED_DB.exists() and HEALTHCARE_DB.exists():
-        print("[bootstrap] Both runtime SQLite databases already exist locally.")
+    """Download read-only runtime SQLite DBs on cloud boot if missing."""
+    result = ensure_runtime_dbs_ready()
+    if result["ready"]:
         return 0
-
-    if not repo_id:
+    if not (os.getenv("CATALOG_HF_REPO") or "").strip():
         print(
             "[bootstrap] CATALOG_HF_REPO is not set; skipping remote DB download. "
             "Set CATALOG_HF_REPO to auto-bootstrap read-only SQLite databases on startup."
         )
         return 0
-
-    try:
-        if not SOURCE_MED_DB.exists():
-            _download_gz_db(repo_id, med_filename, SOURCE_MED_DB, token)
-        if not HEALTHCARE_DB.exists():
-            _download_gz_db(repo_id, dir_filename, HEALTHCARE_DB, token)
-        return 0
-    except Exception as exc:
-        print(f"[bootstrap] ERROR downloading runtime DBs: {exc}", file=sys.stderr)
-        return 1
+    return 1
 
 
 def main() -> None:
@@ -282,6 +429,14 @@ def main() -> None:
         "--public-hospitals-only",
         action="store_true",
         help="With --build-authorized-directory, keep only public government hospitals (type = 'public').",
+    )
+    parser.add_argument(
+        "--include-public-hospital-doctors",
+        action="store_true",
+        help=(
+            "With --build-authorized-directory, also include doctors affiliated with "
+            "public government hospitals (lower(h.type) = 'public') and rebuild doctors_fts."
+        ),
     )
     parser.add_argument(
         "--ensure-runtime-dbs",
@@ -303,6 +458,7 @@ def main() -> None:
         result = build_authorized_directory_db(
             Path(args.build_authorized_directory),
             public_only=args.public_hospitals_only,
+            include_public_hospital_doctors=args.include_public_hospital_doctors,
         )
         print(json.dumps(result, indent=2))
         return

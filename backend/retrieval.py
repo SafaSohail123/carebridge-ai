@@ -13,6 +13,7 @@ from form_detection import (
     build_dosage_form_sql_filter,
     detect_dosage_form,
 )
+from runtime_paths import get_medicine_db_path, open_sqlite_readonly
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "indexes" / "medicine_catalog.sqlite3"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9]+")
@@ -185,12 +186,15 @@ def _build_filter_clauses(
     return filters, params
 
 
-def _connect(db_path: Path) -> sqlite3.Connection:
-    if not db_path.exists():
-        raise FileNotFoundError(f"Medicine catalog database not found at {db_path}")
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    return conn
+def _resolve_db_path(db_path: Optional[Path]) -> Path:
+    return db_path if db_path is not None else get_medicine_db_path()
+
+
+def _connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
+    target = _resolve_db_path(db_path)
+    if not target.exists():
+        raise FileNotFoundError(f"Medicine catalog database not found at {target}")
+    return open_sqlite_readonly(target)
 
 
 def search_medicines(
@@ -202,7 +206,7 @@ def search_medicines(
     prescription_status: Optional[str] = None,
     therapeutic_class: Optional[str] = None,
     dosage_form: Optional[str] = None,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> list[dict[str, Any]]:
     """Search the SQLite FTS5 catalog with BM25 ranking."""
     conn = _connect(db_path)
@@ -254,7 +258,7 @@ def search_medicines(
 
 def get_medicine_by_id(
     medicine_id: int,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> Optional[dict[str, Any]]:
     """Return a single normalized medicine record by primary key ID."""
     conn = _connect(db_path)
@@ -268,9 +272,10 @@ def get_medicine_by_id(
         conn.close()
 
 
-def get_catalog_stats(db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
+def get_catalog_stats(db_path: Optional[Path] = None) -> dict[str, Any]:
     """Return total record count and breakdowns by source and authority type."""
-    if not db_path.exists():
+    target = _resolve_db_path(db_path)
+    if not target.exists():
         return {
             "database_exists": False,
             "total_records": 0,
@@ -278,7 +283,7 @@ def get_catalog_stats(db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
             "by_authority_type": {},
         }
 
-    conn = _connect(db_path)
+    conn = _connect(target)
     try:
         total = int(conn.execute("SELECT COUNT(*) FROM medicines").fetchone()[0])
         by_source = {
@@ -304,7 +309,7 @@ def get_catalog_stats(db_path: Path = DEFAULT_DB_PATH) -> dict[str, Any]:
 
 
 def get_filter_options(
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
     max_categories: int = 30,
 ) -> dict[str, list[str]]:
     """Return distinct sources, authority types, dosage forms, and top therapeutic classes."""
@@ -382,7 +387,7 @@ def list_medicines(
     sort_by: Optional[str] = None,
     limit: int = 40,
     offset: int = 0,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> dict[str, Any]:
     """Paginated FTS5/BM25 catalog search with filters and total match count."""
     safe_limit = max(1, min(int(limit), 100))
@@ -527,7 +532,7 @@ def retrieve_for_clinical_query(
     *,
     limit: int = 6,
     prefer_uses: bool = False,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> list[dict[str, Any]]:
     """Retrieve diverse, ranked medicine records for RAG grounding.
 

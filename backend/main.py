@@ -8,6 +8,7 @@ import os
 import threading
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -15,6 +16,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from bootstrap_deploy_db import ensure_runtime_dbs_ready
 from directory_service import (
     get_directory_stats,
     get_doctor_by_id,
@@ -168,13 +170,25 @@ def _apply_security_headers(response: JSONResponse | object) -> None:
             headers[key] = value
 
 
+def _ensure_dbs() -> None:
+    """Thread-safe lazy SQLite bootstrap (fast no-op when runtime DBs are already present)."""
+    ensure_runtime_dbs_ready()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_runtime_dbs_ready()
+    yield
+
+
 app = FastAPI(
     title="CareBridge AI Pharmacist API",
     version="1.0.0",
     description=(
-        "Local educational medicine directory and grounded RAG API backed by "
-        "SQLite FTS5/BM25 and Qwen2.5-1.5B-Instruct via Atomic Chat."
+        "Educational medicine directory, verified hospital/doctor directory, "
+        "and grounded RAG API (SQLite FTS5/BM25 + local Qwen2.5-1.5B-Instruct via Atomic Chat)."
     ),
+    lifespan=lifespan,
 )
 
 
@@ -183,7 +197,9 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     method = request.method.upper()
 
-    exempt = method == "OPTIONS" or (method == "GET" and path in {"/", "/health", "/assistant/status"})
+    exempt = method == "OPTIONS" or (
+        method == "GET" and path in {"/", "/health", "/assistant/status", "/docs", "/redoc", "/openapi.json"}
+    )
     if not exempt:
         configured_api_key = os.getenv("CAREBRIDGE_API_KEY", "").strip()
         protect_all = _env_bool("API_KEY_PROTECT_ALL", False)
@@ -244,12 +260,16 @@ def root_status() -> dict[str, str]:
         "service": "CareBridge AI Pharmacist API",
         "status": "ok",
         "health": "/health",
+        "docs": "/docs",
     }
 
 
 @app.get("/health", response_model=HealthResponse)
 def health_check() -> HealthResponse:
+    boot = ensure_runtime_dbs_ready()
     catalog = get_catalog_stats()
+    if not catalog.get("database_exists") and boot.get("error"):
+        catalog["bootstrap_error"] = str(boot["error"])
     model = check_model_health()
     overall = "ok" if catalog.get("database_exists") else "degraded"
     return HealthResponse(status=overall, catalog=catalog, model=model)
@@ -283,6 +303,7 @@ def get_medicines(
     offset: int = Query(0, ge=0),
 ) -> MedicineListResponse:
     try:
+        _ensure_dbs()
         result = list_medicines(
             q=q,
             category=category,
@@ -314,6 +335,7 @@ def suggest_medicine_names(
     dosage_form: Optional[str] = Query(None, max_length=60),
 ) -> MedicineSuggestResponse:
     try:
+        _ensure_dbs()
         payload = suggest_medicines(
             q,
             limit=limit,
@@ -328,6 +350,7 @@ def suggest_medicine_names(
 @app.get("/medicines/{medicine_id}", response_model=MedicineDetailResponse)
 def get_medicine_detail(medicine_id: int) -> MedicineDetailResponse:
     try:
+        _ensure_dbs()
         record = get_medicine_by_id(medicine_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -341,6 +364,7 @@ def get_medicine_detail(medicine_id: int) -> MedicineDetailResponse:
 @app.get("/medicines/{medicine_id}/alternatives", response_model=MedicineAlternativesResponse)
 def get_medicine_alternatives(medicine_id: int) -> MedicineAlternativesResponse:
     try:
+        _ensure_dbs()
         record = get_medicine_by_id(medicine_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -361,6 +385,7 @@ def get_medicine_alternatives(medicine_id: int) -> MedicineAlternativesResponse:
 @app.post("/pharmacist", response_model=PharmacistResponse)
 def pharmacist_consult(payload: PharmacistRequest) -> PharmacistResponse:
     try:
+        _ensure_dbs()
         result = run_pharmacist_rag(
             age=payload.age,
             weight=payload.weight,
@@ -430,6 +455,7 @@ async def prescription_review(
     }
 
     try:
+        _ensure_dbs()
         result = run_prescription_review(
             filename=filename,
             content_type=content_type,
@@ -453,6 +479,7 @@ async def prescription_review(
 
 @app.get("/directory/stats", response_model=DirectoryStatsResponse)
 def directory_stats() -> DirectoryStatsResponse:
+    _ensure_dbs()
     return DirectoryStatsResponse(**get_directory_stats())
 
 
@@ -470,6 +497,7 @@ def get_hospitals(
     offset: int = Query(0, ge=0),
 ) -> HospitalListResponse:
     try:
+        _ensure_dbs()
         payload = list_hospitals(
             q=q,
             province=province,
@@ -490,6 +518,7 @@ def get_hospitals(
 @app.get("/hospitals/{hospital_id}", response_model=HospitalDetailResponse)
 def get_hospital_detail(hospital_id: str) -> HospitalDetailResponse:
     try:
+        _ensure_dbs()
         record = get_hospital_by_id(hospital_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -515,6 +544,7 @@ def get_doctors(
     offset: int = Query(0, ge=0),
 ) -> DoctorListResponse:
     try:
+        _ensure_dbs()
         payload = list_doctors(
             q=q,
             province=province,
@@ -538,6 +568,7 @@ def get_doctors(
 @app.get("/doctors/{doctor_id}", response_model=DoctorDetailResponse)
 def get_doctor_detail(doctor_id: str) -> DoctorDetailResponse:
     try:
+        _ensure_dbs()
         record = get_doctor_by_id(doctor_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

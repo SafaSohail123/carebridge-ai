@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from form_detection import SUPPORTED_DOSAGE_FORMS, detect_dosage_form, normalize_dosage_form_label
+from runtime_paths import get_medicine_db_path, open_sqlite_readonly
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "indexes" / "medicine_catalog.sqlite3"
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
@@ -184,7 +185,9 @@ class _SpellingIndex:
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
-        self.mtime = db_path.stat().st_mtime
+        st = db_path.stat()
+        self.mtime = st.st_mtime
+        self.size = st.st_size
         self.curated: list[dict[str, Any]] = []
         self.head_tokens: list[str] = []
         self.head_token_set: set[str] = set()
@@ -193,8 +196,7 @@ class _SpellingIndex:
         self._build()
 
     def _build(self) -> None:
-        conn = sqlite3.connect(str(self.db_path))
-        conn.row_factory = sqlite3.Row
+        conn = open_sqlite_readonly(self.db_path)
         try:
             curated_rows = conn.execute(
                 """
@@ -263,10 +265,10 @@ _INDEX_CACHE: dict[str, _SpellingIndex] = {}
 
 def _get_index(db_path: Path) -> _SpellingIndex:
     key = str(db_path.resolve())
-    mtime = db_path.stat().st_mtime
+    st = db_path.stat()
     with _INDEX_LOCK:
         cached = _INDEX_CACHE.get(key)
-        if cached is not None and cached.mtime == mtime:
+        if cached is not None and cached.mtime == st.st_mtime and cached.size == st.st_size:
             return cached
         idx = _SpellingIndex(db_path)
         _INDEX_CACHE[key] = idx
@@ -414,15 +416,16 @@ def suggest_medicines(
     *,
     limit: int = 5,
     dosage_form: Optional[str] = None,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> dict[str, Any]:
     """Return exact, partial, and fuzzy medicine-name suggestions from SQLite."""
+    target = db_path if db_path is not None else get_medicine_db_path()
     cleaned_display = " ".join(query.strip().split())
     q = cleaned_display.lower()
     canonical_form = normalize_dosage_form_label(dosage_form)
     safe_limit = max(1, min(int(limit), 10))
 
-    if len(q) < 2 or not db_path.exists():
+    if len(q) < 2 or not target.exists():
         return {
             "query": cleaned_display,
             "normalized_dosage_form_filter": canonical_form,
@@ -433,7 +436,7 @@ def suggest_medicines(
             "disclaimer": SUGGESTION_DISCLAIMER,
         }
 
-    index = _get_index(db_path)
+    index = _get_index(target)
     q_tokens = q.split()
     q_head = q_tokens[0]
     candidates: list[dict[str, Any]] = []
@@ -505,9 +508,8 @@ def suggest_medicines(
                 )
             )
 
-    # 2. Search indexed head tokens across the full 250,277-record SQLite DB
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
+    # 2. Search indexed head tokens across the active SQLite catalog
+    conn = open_sqlite_readonly(target)
     try:
         tokens_to_fetch: list[tuple[str, str, float, int, int]] = []
         # Exact head token match
@@ -711,14 +713,15 @@ def suggest_medicines(
 def detect_uncertain_medicine_terms(
     query_text: str,
     *,
-    db_path: Path = DEFAULT_DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> Optional[dict[str, Any]]:
     """Scan a user question for misspelled or ambiguous medicine names.
 
     Returns the `suggest_medicines(...)` payload requiring confirmation, or `None`
     if all detected medicine names are unambiguous exact matches (or pure symptoms).
     """
-    if not query_text or not db_path.exists():
+    target = db_path if db_path is not None else get_medicine_db_path()
+    if not query_text or not target.exists():
         return None
 
     candidate_tokens: list[str] = []
@@ -731,7 +734,7 @@ def detect_uncertain_medicine_terms(
         candidate_tokens.append(raw)
 
     for token in candidate_tokens[:4]:
-        res = suggest_medicines(token, limit=5, db_path=db_path)
+        res = suggest_medicines(token, limit=5, db_path=target)
         if res["needs_confirmation"] and res["suggestions"]:
             # Only gate on genuine spelling/ambiguity uncertainty where top score is strong
             top_score = max(c["similarity_score"] for c in res["suggestions"])

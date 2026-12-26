@@ -16,6 +16,8 @@ from typing import Any, Optional
 
 import httpx
 
+from runtime_paths import is_serverless_runtime
+
 ATOMIC_CHAT_URL = os.getenv(
     "LLM_BASE_URL",
     os.getenv("ATOMIC_CHAT_URL", "http://localhost:1337/v1"),
@@ -26,9 +28,16 @@ QWEN_MODEL_ID = os.getenv(
 )
 HEALTH_CACHE_TTL_SEC = 10.0
 
+ONLINE_UNAVAILABLE_MESSAGE = (
+    "Hosted Qwen inference is unavailable online until a verified remote "
+    "inference endpoint is configured. Grounded database reference mode is "
+    "active; local Atomic Chat remains available locally."
+)
+
 
 def _resolve_api_key() -> Optional[str]:
-    key = (os.getenv("LLM_API_KEY") or os.getenv("HF_TOKEN") or "").strip()
+    # Strictly use LLM_API_KEY; never leak HF_TOKEN to external LLM endpoints.
+    key = (os.getenv("LLM_API_KEY") or "").strip()
     return key or None
 
 
@@ -38,6 +47,16 @@ def _auth_headers(api_key: Optional[str] = None) -> dict[str, str]:
     if token:
         return {"Authorization": f"Bearer {token}"}
     return {}
+
+
+def _is_online_llm_unconfigured(base_url: Optional[str]) -> bool:
+    """On serverless runtimes, report Qwen unavailable unless a remote HTTPS LLM_BASE_URL is set."""
+    if not is_serverless_runtime():
+        return False
+    explicit = (base_url or os.getenv("LLM_BASE_URL") or "").strip()
+    if not explicit:
+        return True
+    return not _is_remote_https_url(explicit)
 
 _CLIENT_LOCK = threading.Lock()
 _SHARED_CLIENT: Optional[httpx.Client] = None
@@ -75,18 +94,26 @@ def check_model_health(
     api_key: Optional[str] = None,
 ) -> dict[str, Any]:
     """Check Atomic Chat or OpenAI-compatible router connectivity and model availability."""
-    target_url = (
-        base_url
-        or os.getenv("LLM_BASE_URL")
-        or os.getenv("ATOMIC_CHAT_URL")
-        or ATOMIC_CHAT_URL
-    ).rstrip("/")
     target_model = (
         model_id
         or os.getenv("LLM_MODEL_ID")
         or os.getenv("QWEN_MODEL_ID")
         or QWEN_MODEL_ID
     )
+    if _is_online_llm_unconfigured(base_url):
+        return {
+            "status": "unavailable_online",
+            "base_url": "unconfigured",
+            "configured_model": target_model,
+            "available_models": [],
+            "error": ONLINE_UNAVAILABLE_MESSAGE,
+        }
+    target_url = (
+        base_url
+        or os.getenv("LLM_BASE_URL")
+        or os.getenv("ATOMIC_CHAT_URL")
+        or ATOMIC_CHAT_URL
+    ).rstrip("/")
     headers = _auth_headers(api_key)
     cache_key = f"{target_url}|{target_model}|{bool(headers)}"
 
@@ -202,12 +229,24 @@ def check_model_health(
     return result
 
 
+def _resolve_timeout(timeout: Optional[float]) -> float:
+    if timeout is not None:
+        return max(15.0, min(120.0, float(timeout)))
+    raw = (os.getenv("LLM_TIMEOUT_SEC") or "").strip()
+    if not raw:
+        return 65.0
+    try:
+        return max(15.0, min(120.0, float(raw)))
+    except ValueError:
+        return 65.0
+
+
 def chat_completion(
     messages: list[dict[str, str]],
     *,
     temperature: float = 0.1,
     max_tokens: Optional[int] = None,
-    timeout: float = 65.0,
+    timeout: Optional[float] = None,
     retries: int = 1,
     base_url: Optional[str] = None,
     model_id: Optional[str] = None,
@@ -216,9 +255,10 @@ def chat_completion(
     """Send a chat completion request to Atomic Chat or OpenAI-compatible router API.
 
     Optimized for 8 GB RAM CPU inference locally (default max_tokens=480) and
-    serverless OpenAI-compatible providers (e.g., Cloudflare Workers AI with
-    LLM_MAX_TOKENS=1024 for Qwen3 models) in cloud deployment.
+    authenticated Ngrok / OpenAI-compatible gateways in cloud deployment.
     """
+    if _is_online_llm_unconfigured(base_url):
+        raise LLMUnavailableError(ONLINE_UNAVAILABLE_MESSAGE)
     target_url = (
         base_url
         or os.getenv("LLM_BASE_URL")
@@ -232,6 +272,7 @@ def chat_completion(
         or QWEN_MODEL_ID
     )
     headers = _auth_headers(api_key)
+    effective_timeout = _resolve_timeout(timeout)
 
     effective_max_tokens = max_tokens
     if effective_max_tokens is None:
@@ -259,7 +300,7 @@ def chat_completion(
                 f"{target_url}/chat/completions",
                 headers=headers,
                 json=request_body,
-                timeout=httpx.Timeout(timeout, connect=5.0),
+                timeout=httpx.Timeout(effective_timeout, connect=5.0),
             )
             if resp.status_code >= 500 and attempt < attempts - 1:
                 last_exc = LLMUnavailableError(f"Atomic Chat HTTP {resp.status_code}")
@@ -271,7 +312,9 @@ def chat_completion(
         except httpx.ConnectError as exc:
             raise LLMUnavailableError(f"Atomic Chat unreachable at {target_url}: {exc}") from exc
         except httpx.TimeoutException as exc:
-            last_exc = LLMUnavailableError(f"Atomic Chat request timed out after {timeout}s: {exc}")
+            last_exc = LLMUnavailableError(
+                f"Atomic Chat request timed out after {effective_timeout}s: {exc}"
+            )
             if attempt < attempts - 1:
                 continue
             raise last_exc from exc
