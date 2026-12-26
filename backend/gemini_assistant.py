@@ -34,6 +34,44 @@ FREE_TIER_PRIVACY_NOTICE = (
     "to improve its products."
 )
 
+ALLOWLISTED_DEMO_PROMPTS: dict[str, list[str]] = {
+    "en": [
+        "How do I switch CareBridge to Urdu RTL and Dark Mode?",
+        "How does CareBridge's SQLite FTS5 RAG architecture work?",
+        "Where can I browse verified hospitals and doctors in CareBridge?",
+        "What security and rate-limiting protections does the FastAPI backend include?",
+    ],
+    "ur": [
+        "اردو RTL اور ڈارک موڈ کیسے فعال کریں؟",
+        "CareBridge کا SQLite FTS5 RAG ڈھانچہ کیسے کام کرتا ہے؟",
+        "CareBridge میں تصدیق شدہ ہسپتال اور ڈاکٹر کہاں دیکھیں؟",
+    ],
+}
+
+_ALLOWLIST_TOPIC_PATTERNS = [
+    r"\bcarebridge\b", r"\bnavigate\b", r"\bnavigation\b", r"\bpage(?:s)?\b",
+    r"\bscreen(?:s)?\b", r"\bhomepage\b", r"\bdashboard\b", r"\bdirector(?:y|ies)\b",
+    r"\bhospital(?:s)?\b", r"\bdoctor(?:s)?\b", r"\bpharmac(?:y|ies)\b",
+    r"\bsettings?\b", r"\bprofile\b", r"\bfamily\b", r"\breminder(?:s)?\b",
+    r"\bbudget\b", r"\bappointment(?:s)?\b", r"\bsubscription\b", r"\bhelp\b",
+    r"\babout\s+carebridge\b", r"\bprivacy\b", r"\bterms\b", r"\bfeature(?:s)?\b",
+    r"\btheme(?:s)?\b", r"\bdark\s+mode\b", r"\blight\s+mode\b", r"\bfont\b",
+    r"\bcontrast\b", r"\breduced\s+motion\b", r"\baccessibility\b",
+    r"\blanguage(?:s)?\b", r"\burdu\b", r"\benglish\b", r"\brtl\b", r"\bltr\b",
+    r"\barchitecture\b", r"\bstack\b", r"\btech(?:nical)?\b", r"\bdemo\b",
+    r"\bfastapi\b", r"\bsqlite\b", r"\bfts5\b", r"\brag\b", r"\bqwen\b",
+    r"\batomic\s+chat\b", r"\bexpo\b", r"\breact\s+native\b", r"\btypescript\b",
+    r"\brender\b", r"\bvercel\b", r"\bhugging\s+face\b", r"\bapi\b",
+    r"\bsecurity\b", r"\brate\s+limit(?:ing)?\b", r"\bfirewall\b", r"\bcors\b",
+    r"\bdeploy(?:ment)?\b", r"\binstall(?:ation)?\b", r"\bsetup\b",
+    r"\bhow\s+does\b", r"\bhow\s+do\s+i\b", r"\bwhere\s+can\s+i\b",
+]
+_URDU_ALLOWLIST_TERMS = (
+    "کیسے", "کہاں", "اردو", "انگریزی", "تھیم", "ڈارک", "لائٹ", "سیٹنگز",
+    "ہسپتال", "ڈاکٹر", "ڈائریکٹری", "ڈیش بورڈ", "سہولیات", "ڈھانچہ", "رازداری",
+)
+_COMPILED_ALLOWLIST_RE = re.compile("|".join(_ALLOWLIST_TOPIC_PATTERNS), re.IGNORECASE)
+
 SYSTEM_INSTRUCTION_EN = (
     "You are CareBridge Guide, a strictly non-clinical platform and technical-demo assistant "
     "for the CareBridge university healthcare software project.\n"
@@ -135,7 +173,11 @@ def _get_model_id() -> str:
 
 
 def screen_non_clinical_input(question: str) -> tuple[bool, Optional[str]]:
-    """Return (allowed, block_reason). Runs strictly locally before any Gemini API call."""
+    """Return (allowed, block_reason). Runs strictly locally before any Gemini API call.
+
+    Layer 1: Hard blocklist rejecting clinical, medicine, prescription & PHI/PII terms.
+    Layer 2: Explicit allowlist requiring CareBridge platform or technical-demo topic match.
+    """
     text = (question or "").strip()
     if not text:
         return False, "empty_input"
@@ -146,6 +188,12 @@ def screen_non_clinical_input(question: str) -> tuple[bool, Optional[str]]:
     for term in _URDU_CLINICAL_TERMS:
         if term in text:
             return False, "clinical_or_pii_boundary"
+
+    in_allowlist = bool(_COMPILED_ALLOWLIST_RE.search(text)) or any(
+        term in text for term in _URDU_ALLOWLIST_TERMS
+    )
+    if not in_allowlist:
+        return False, "outside_allowlisted_scope"
 
     return True, None
 
@@ -160,6 +208,7 @@ def get_gemini_assistant_status(verify_live: bool = False) -> dict[str, Any]:
         "model": model_id,
         "scope": "non_clinical_only",
         "free_tier_data_notice": FREE_TIER_PRIVACY_NOTICE,
+        "allowlisted_prompts": ALLOWLISTED_DEMO_PROMPTS["en"],
     }
 
     if not api_key:
@@ -250,9 +299,24 @@ def ask_non_clinical_assistant(
             "latency_ms": None,
         }
 
-    # 1. Hard local privacy/clinical firewall BEFORE checking API or making any call
-    allowed, _reason = screen_non_clinical_input(cleaned)
+    # 1. Hard local privacy/clinical firewall + explicit allowlist BEFORE any call
+    allowed, reason = screen_non_clinical_input(cleaned)
     if not allowed:
+        if reason == "outside_allowlisted_scope":
+            return {
+                "status": "outside_allowlisted_scope",
+                "answer": (
+                    "CareBridge Guide only answers allowlisted questions about CareBridge features, "
+                    "navigation, Urdu/English themes, or its technical architecture."
+                    if lang == "en"
+                    else "CareBridge گائیڈ صرف CareBridge کی سہولیات، نیویگیشن، اردو/انگریزی تھیمز یا تکنیکی ڈھانچے کے بارے میں منظور شدہ سوالات کا جواب دیتا ہے۔"
+                ),
+                "model_used": None,
+                "used_gemini": False,
+                "redirect_route": None,
+                "privacy_notice": FREE_TIER_PRIVACY_NOTICE,
+                "latency_ms": 0,
+            }
         return {
             "status": "blocked_clinical_boundary",
             "answer": _blocked_message(lang),

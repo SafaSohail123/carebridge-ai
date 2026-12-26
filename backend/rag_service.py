@@ -39,7 +39,55 @@ DOSING_CLAIM_RE = re.compile(
 )
 
 OTC_CLAIM_RE = re.compile(
-    r"\b(?:no\s+prescription\s+(?:is\s+)?required|over[\-\s]the[\-\s]counter|available\s+without\s+(?:a\s+)?prescription|does\s+not\s+require\s+(?:a\s+)?prescription)\b",
+    r"\b(?:no\s+prescription\s+(?:is\s+)?required|over[\-\s]the[\-\s]counter|available\s+without\s+(?:a\s+)?prescription|does\s+not\s+require\s+(?:a\s+)?prescription|not\s+prescribed|non[\-\s]prescription)\b",
+    re.I,
+)
+
+SYMPTOM_AS_MEDICINE_RE = re.compile(
+    r"\b(?:bukhar(?:\s+hai)?|bukhaar(?:\s+hai)?|sar\s+dard|sir\s+dard|"
+    r"khansi(?:\s+ho\s+rahi\s+hai)?|gala\s+kharab(?:\s+hai)?|"
+    r"pait\s+(?:mein\s+)?dard|pet\s+dard|zukam|ulti|fever|headache|cough|"
+    r"sore\s+throat|nausea|diarrh(?:ea|oea)|vomiting)\s+"
+    r"(?:tablet|tablets|tab|tabs|capsule|capsules|cap|syrup|suspension|ointment|"
+    r"cream|gel|drops|injection|inhaler|medicine|medication|drug|is\s+a\s+medicine|"
+    r"is\s+available)\b",
+    re.I,
+)
+
+UNSUPPORTED_NEGATIVE_SAFETY_RE = re.compile(
+    r"\b(?:no\s+age\s+(?:restriction|restrictions|limit|limits)|"
+    r"none\s+of\s+(?:the\s+)?(?:medicines|drugs|products)\s+(?:have|has)\s+(?:an?\s+)?(?:age\s+restrictions?|side\s+effects?|contraindications?)|"
+    r"safe\s+for\s+all\s+ages|"
+    r"no\s+side\s+effects?|free\s+of\s+side\s+effects?|without\s+any\s+side\s+effects?|"
+    r"completely\s+safe|100%\s+safe|"
+    r"no\s+contraindications?|"
+    r"safe\s+(?:in|during)\s+pregnancy|safe\s+while\s+breastfeeding)\b",
+    re.I,
+)
+
+_FORM_DESCRIPTOR_STOPWORDS = {
+    "the", "this", "that", "these", "those", "oral", "your", "any", "some", "each",
+    "all", "most", "many", "other", "same", "exact", "listed", "prescribed",
+    "reported", "available", "retrieved", "matched", "verified", "confirmed",
+    "common", "adult", "adults", "child", "children", "pediatric", "paediatric",
+    "pain", "fever", "cold", "flu", "cough", "mild", "severe", "standard", "regular",
+    "extended", "release", "film", "coated", "chewable", "dispersible", "enteric",
+    "nasal", "eye", "ear", "skin", "topical", "liquid", "powder", "dose", "dosage",
+    "generic", "brand", "medicine", "medication", "drug", "product", "record",
+    "combination", "single", "active", "two", "one", "three", "four", "with", "from",
+    "for", "and", "not", "into", "using", "taking", "take", "give", "avoid", "check",
+    "verify", "consult", "confirm", "without", "such", "like", "when", "over", "under",
+    "also", "only", "both", "containing", "contains", "form", "strength", "status",
+    "these", "tablet", "tablets", "capsule", "capsules", "syrup", "suspension",
+    "ointment", "cream", "gel", "drops", "injection", "inhaler",
+    "paracetamol", "ibuprofen", "acetaminophen", "aspirin", "amoxicillin",
+    "bukhar", "dard", "khansi", "zukam", "ulti",
+}
+
+_MEDICINE_FORM_CANDIDATE_RE = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9\-]{2,})\s+"
+    r"(?:\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)\s+)?"
+    r"(?:tablet|tablets|capsule|capsules|syrup|suspension|ointment|cream|gel|drops|injection|inhaler)\b",
     re.I,
 )
 
@@ -81,11 +129,13 @@ Use ONLY the retrieved records provided below.
 Rules:
 1. NEVER invent prescriptions, doses, frequencies, durations, max doses, or approved substitutions.
 2. NEVER invent missing ingredients, strengths, side effects, contraindications, interactions, or prescription status.
-3. Preserve medicine names, strengths, and units verbatim.
-4. Reply in requested response_language ("en"=simple English; "ur"=simple Urdu preserving exact brand names/strengths/units).
-5. No database IDs, filenames, or technical jargon in summary or key_information.
-6. Dataset substitutes are UNVERIFIED references only.
-7. Output ONLY valid JSON:
+3. NEVER treat a user's symptom phrase (English, Urdu, or Roman Urdu such as "bukhar hai", "sar dard", "khansi") as a medicine name. Only name medicines listed in retrieved_records.
+4. NEVER claim a medicine has "no age restriction", "no side effects", "no contraindications", or is "completely safe" unless explicitly documented in retrieved_records.
+5. Preserve medicine names, strengths, and units verbatim.
+6. Reply in requested response_language ("en"=simple English; "ur"=simple Urdu preserving exact brand names/strengths/units).
+7. No database IDs, filenames, or technical jargon in summary or key_information.
+8. Dataset substitutes are UNVERIFIED references only.
+9. Output ONLY valid JSON:
 {"summary":"...","matched_record_ids":[123],"key_information":["..."],"safety_warnings":["..."],"missing_information":["..."],"recommended_next_steps":["..."]}
 Only cite integer IDs present in retrieved_records."""
 
@@ -418,6 +468,40 @@ def validate_llm_payload(
         for rec in retrieved_records
     )
     grounded_strengths = _collect_grounded_strength_tokens(retrieved_records)
+    allowed_name_tokens: set[str] = set()
+    for rec in retrieved_records:
+        for raw_field in (
+            rec.get("name") or "",
+            rec.get("generic_name") or "",
+            " ".join(str(x) for x in (rec.get("ingredients") or [])),
+            " ".join(str(x) for x in (rec.get("unverified_substitutes") or [])),
+        ):
+            for tok in re.findall(r"[A-Za-z0-9]{3,}", raw_field.lower()):
+                allowed_name_tokens.add(tok)
+
+    negative_safety_blob = " ".join(
+        str(part)
+        for rec in retrieved_records
+        for part in (
+            rec.get("age_restriction") or "",
+            rec.get("pregnancy_breastfeeding_warnings") or "",
+            " ".join(rec.get("warnings") or []),
+            " ".join(rec.get("contraindications") or []),
+        )
+    ).lower()
+
+    def _has_invented_medicine_name(text: str) -> Optional[str]:
+        if not retrieved_records:
+            return None
+        for match in _MEDICINE_FORM_CANDIDATE_RE.finditer(text):
+            cand = match.group(1)
+            cand_low = cand.lower().strip("-")
+            if len(cand_low) < 3 or cand_low in _FORM_DESCRIPTOR_STOPWORDS:
+                continue
+            if any(cand_low == tok or cand_low in tok or tok in cand_low for tok in allowed_name_tokens):
+                continue
+            return cand
+        return None
 
     def _has_ungrounded_strength(text: str) -> list[str]:
         found = STRENGTH_TOKEN_RE.findall(text)
@@ -431,6 +515,14 @@ def validate_llm_payload(
         return bad
 
     def _check_text_violation(text: str) -> Optional[str]:
+        if SYMPTOM_AS_MEDICINE_RE.search(text):
+            return "symptom phrase treated as a medicine name"
+        invented_med = _has_invented_medicine_name(text)
+        if invented_med:
+            return f"ungrounded medicine name not in retrieved records: {invented_med}"
+        neg_match = UNSUPPORTED_NEGATIVE_SAFETY_RE.search(text)
+        if neg_match and neg_match.group(0).lower() not in negative_safety_blob:
+            return f"unsupported negative safety claim: {neg_match.group(0)}"
         if DOSING_CLAIM_RE.search(text):
             if not has_official_dosage:
                 return "unsupported dosage claim"
@@ -917,6 +1009,8 @@ def _execute_rag(
     user_prompt = json.dumps(
         {
             "response_language": response_language,
+            "query_type": "patient_symptom_description_not_a_medicine_name" if prefer_uses else "medicine_inquiry",
+            "allowed_medicine_names": [r["name"] for r in compact_records],
             "query": query_label,
             "patient_context": {k: v for k, v in patient_context.items() if v not in (None, "Not specified", "")},
             "conflicts": conflicts[:3],

@@ -96,7 +96,25 @@ def test_assistant_status_never_exposes_api_key(monkeypatch) -> None:
     data = resp.json()
     assert data["configured"] is True
     assert data["scope"] == "non_clinical_only"
+    assert len(data["allowlisted_prompts"]) >= 3
     assert secret_val not in resp.text
+
+
+@pytest.mark.parametrize(
+    "off_topic",
+    [
+        "Write a poem about Mars and spaceships.",
+        "Who won the 2022 World Cup final?",
+        "Give me a chocolate cake recipe.",
+    ],
+)
+def test_off_topic_prompts_blocked_by_allowlist(monkeypatch, off_topic: str) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "unit-test-fake-key")
+    with patch("gemini_assistant.httpx.post") as mock_post:
+        res = gemini_assistant.ask_non_clinical_assistant(off_topic, response_language="en")
+    mock_post.assert_not_called()
+    assert res["status"] == "outside_allowlisted_scope"
+    assert res["used_gemini"] is False
 
 
 def test_assistant_guide_rate_limit_and_api_key(monkeypatch) -> None:

@@ -409,4 +409,5 @@ class AssistantStatusResponse(BaseModel):
     scope: str
     status: str
     free_tier_data_notice: str
+    allowlisted_prompts: list[str] = Field(default_factory=list)
     error: Optional[str] = None

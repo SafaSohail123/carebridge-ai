@@ -247,3 +247,31 @@ def test_get_cors_origins_strips_trailing_slashes(monkeypatch) -> None:
         "https://carebridge.vercel.app",
     ]
 
+
+def test_restricted_academic_demo_protect_all_mode(monkeypatch) -> None:
+    monkeypatch.setenv("CAREBRIDGE_API_KEY", "academic-demo-key")
+    monkeypatch.setenv("API_KEY_PROTECT_ALL", "true")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "30")
+
+    with patch(
+        "main.check_model_health",
+        return_value={
+            "status": "unreachable",
+            "base_url": "http://localhost:1337/v1",
+            "configured_model": "mock",
+            "available_models": [],
+            "error": "mock",
+        },
+    ):
+        assert client.get("/health").status_code == 200
+        assert client.get("/assistant/status").status_code == 200
+
+        for protected_get in ("/medicines", "/hospitals", "/doctors", "/directory/stats"):
+            assert client.get(protected_get).status_code == 401
+            assert client.get(protected_get, headers={"X-API-Key": "wrong"}).status_code == 401
+
+        assert client.post("/pharmacist", json={"age": 30, "symptoms": "Panadol"}).status_code == 401
+        assert client.post("/assistant/guide", json={"question": "How do I switch themes?"}).status_code == 401
+        assert client.get("/directory/stats", headers={"X-API-Key": "academic-demo-key"}).status_code == 200
+
